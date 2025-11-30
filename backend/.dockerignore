@@ -1,0 +1,16 @@
+.env
+.env.local
+.env.*.local
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+.git
+.gitignore
+README.md
+examples/
+vendor/
+

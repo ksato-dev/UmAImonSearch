@@ -1,0 +1,122 @@
+# =================================
+# 環境変数・認証情報
+# =================================
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+
+# 認証情報（セキュリティ上重要）
+credentials/
+*.json.key
+*-credentials.json
+service-account*.json
+
+# =================================
+# OS 固有ファイル
+# =================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# =================================
+# IDE・エディタ
+# =================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-workspace
+*.sublime-project
+
+# =================================
+# Node.js / Next.js (frontend)
+# =================================
+node_modules/
+.next/
+out/
+.npm
+.yarn-integrity
+*.tsbuildinfo
+next-env.d.ts
+
+# =================================
+# Go (backend)
+# =================================
+# vendor/ はコミットする場合もあるのでコメントアウト
+# vendor/
+
+# バイナリ
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# テスト関連
+*.test
+*.out
+coverage.out
+
+# =================================
+# Python (sandbox)
+# =================================
+venv/
+.venv/
+env/
+.env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+.pytest_cache/
+.coverage
+htmlcov/
+
+# =================================
+# Docker
+# =================================
+# docker-compose.override.yml
+
+# =================================
+# ログ
+# =================================
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# =================================
+# その他
+# =================================
+*.tmp
+*.temp
+*.bak
+*.backup
+sandbox

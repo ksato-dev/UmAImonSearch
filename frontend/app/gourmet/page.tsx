@@ -1,0 +1,1623 @@
+'use client'
+
+import { useState, useEffect, useRef, useCallback } from 'react'
+import GooglePlaceCard from '../components/GooglePlaceCard'
+import '../globals.css'
+
+// Leaflet型宣言
+declare global {
+  interface Window {
+    L: typeof L
+    scrollToPlaceCard: (index: number) => void
+  }
+}
+declare const L: {
+  map: (element: HTMLElement, options?: Record<string, unknown>) => L.Map
+  tileLayer: (url: string, options?: Record<string, unknown>) => L.TileLayer
+  marker: (latlng: [number, number], options?: Record<string, unknown>) => L.Marker
+  divIcon: (options: Record<string, unknown>) => L.Icon
+  latLngBounds: (corners: [number, number][]) => L.LatLngBounds
+}
+declare namespace L {
+  interface Map {
+    setView: (center: [number, number], zoom: number) => Map
+    fitBounds: (bounds: LatLngBounds, options?: Record<string, unknown>) => Map
+    remove: () => void
+  }
+  interface TileLayer {
+    addTo: (map: Map) => TileLayer
+  }
+  interface Marker {
+    addTo: (map: Map) => Marker
+    bindPopup: (content: string, options?: Record<string, unknown>) => Marker
+    openPopup: () => Marker
+    closePopup: () => Marker
+    on: (event: string, handler: () => void) => Marker
+  }
+  interface Icon {}
+  interface LatLngBounds {}
+}
+
+// Leaflet用のスタイル（CDN読み込み）
+const leafletStyles = `
+  .leaflet-container {
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
+  }
+  .custom-marker {
+    background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+    border: 3px solid white;
+    border-radius: 50%;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+  }
+  .popup-scroll-btn {
+    display: block;
+    width: 100%;
+    margin-top: 8px;
+    padding: 6px 12px;
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .popup-scroll-btn:hover {
+    transform: scale(1.02);
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4);
+  }
+  .marker-label {
+    background: white;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 12px;
+    font-weight: bold;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    white-space: nowrap;
+  }
+`
+
+// スピナーアニメーション用のスタイル
+const spinnerStyle = `
+  @keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+  }
+  @keyframes panelAppear {
+    0% { opacity: 0; transform: scale(0.5); }
+    60% { opacity: 1; transform: scale(1.05); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  
+  /* PC版: パネルコンテナを画面に収める */
+  @media (min-width: 769px) {
+    .mood-panel-container {
+      overflow: hidden !important;
+    }
+    .mood-panel-inner {
+      width: 100% !important;
+      height: 450px !important;
+    }
+  }
+  
+  /* スマホ版: スクロール可能 */
+  @media (max-width: 768px) {
+    .mood-panel-container {
+      overflow: auto !important;
+      -webkit-overflow-scrolling: touch;
+    }
+    .mood-panel-inner {
+      width: 700px !important;
+      height: 550px !important;
+    }
+    .scroll-hint {
+      display: block !important;
+    }
+  }
+`
+
+// パネルの物理状態
+interface PanelPhysics {
+  x: number       // X位置 (px)
+  y: number       // Y位置 (px)
+  vx: number      // X速度
+  vy: number      // Y速度
+  width: number   // パネル幅
+  height: number  // パネル高さ
+  rotate: number  // 回転角度
+  appeared: boolean // 出現アニメーション完了
+}
+
+// ワードツリーのノード型
+interface MoodTreeNode {
+  name: string
+  children: MoodTreeNode[]
+}
+
+interface GooglePlace {
+  id: string
+  displayName: {
+    text: string
+    languageCode: string
+  }
+  formattedAddress: string
+  location: {
+    latitude: number
+    longitude: number
+  }
+  rating: number
+  userRatingCount: number
+  primaryType: string
+  primaryTypeDisplayName: {
+    text: string
+  }
+  types: string[]
+  photos?: Array<{
+    name: string
+  }>
+  currentOpeningHours?: {
+    openNow: boolean
+    weekdayDescriptions: string[]
+  }
+  internationalPhoneNumber?: string
+  websiteUri?: string
+  googleMapsUri: string
+}
+
+interface RecommendedPlace {
+  place: GooglePlace
+  reason: string
+}
+
+export default function GourmetSearch() {
+  // 検索モード: 'current' = 現在地付近, 'address' = 住所入力
+  const [searchMode, setSearchMode] = useState<'current' | 'address'>('current')
+  const [address, setAddress] = useState('')
+  const [lat, setLat] = useState('')
+  const [lng, setLng] = useState('')
+  
+  // ワードツリー関連
+  const [moodTree, setMoodTree] = useState<MoodTreeNode[]>([])
+  const [moodTreeLoading, setMoodTreeLoading] = useState(false)
+  const [moodTreeError, setMoodTreeError] = useState<string | null>(null)
+  const [showMoodSearch, setShowMoodSearch] = useState(false)
+  
+  // 選択パス: [{node, children}] の形式で階層を管理
+  const [selectedPath, setSelectedPath] = useState<string[]>([])
+  const [currentNodes, setCurrentNodes] = useState<MoodTreeNode[]>([])
+  const [nodeHistory, setNodeHistory] = useState<MoodTreeNode[][]>([])
+  
+  // パネル物理シミュレーション
+  const [panelPhysics, setPanelPhysics] = useState<PanelPhysics[]>([])
+  const animationRef = useRef<number | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  
+  // 検索結果
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [recommendedPlaces, setRecommendedPlaces] = useState<RecommendedPlace[]>([])
+  const [recommendationAnalysis, setRecommendationAnalysis] = useState<string>('')
+  const [recommendationCount, setRecommendationCount] = useState<number>(10)
+  const [showMap, setShowMap] = useState(true)
+  const [selectedPlaceIndex, setSelectedPlaceIndex] = useState<number | null>(null)
+  const [showBackToMapButton, setShowBackToMapButton] = useState(false)
+  const mapContainerRef = useRef<HTMLDivElement>(null)
+  const mapSectionRef = useRef<HTMLDivElement>(null)
+  const mapInstanceRef = useRef<L.Map | null>(null)
+  const mapBoundsRef = useRef<L.LatLngBounds | null>(null)
+
+  // 擬似乱数生成器
+  const seededRandom = useCallback((seed: number) => {
+    const x = Math.sin(seed * 9999) * 10000
+    return x - Math.floor(x)
+  }, [])
+
+  // 重なりチェック
+  const checkOverlap = useCallback((
+    x1: number, y1: number, w1: number, h1: number,
+    x2: number, y2: number, w2: number, h2: number,
+    padding: number = 10
+  ): boolean => {
+    return !(x1 + w1 + padding < x2 || x2 + w2 + padding < x1 ||
+             y1 + h1 + padding < y2 || y2 + h2 + padding < y1)
+  }, [])
+
+  // 重ならない初期位置を生成
+  const generateInitialPositions = useCallback((count: number, containerWidth: number, containerHeight: number): PanelPhysics[] => {
+    const panelWidth = 130
+    const panelHeight = 80
+    const padding = 15
+    const maxAttempts = 100
+    
+    const panels: PanelPhysics[] = []
+    
+    for (let i = 0; i < count; i++) {
+      let placed = false
+      let attempts = 0
+      let x = 0, y = 0
+      
+      while (!placed && attempts < maxAttempts) {
+        // グリッドベース＋ランダムオフセットで配置
+        const cols = Math.ceil(Math.sqrt(count * (containerWidth / containerHeight)))
+        const rows = Math.ceil(count / cols)
+        const cellWidth = (containerWidth - panelWidth - padding * 2) / cols
+        const cellHeight = (containerHeight - panelHeight - padding * 2) / rows
+        
+        const col = i % cols
+        const row = Math.floor(i / cols)
+        
+        // セル内でランダムな位置
+        const offsetX = seededRandom(i * 17 + attempts * 31) * cellWidth * 0.6
+        const offsetY = seededRandom(i * 23 + attempts * 37) * cellHeight * 0.6
+        
+        x = padding + col * cellWidth + offsetX
+        y = padding + row * cellHeight + offsetY
+        
+        // 境界内に収める
+        x = Math.max(padding, Math.min(containerWidth - panelWidth - padding, x))
+        y = Math.max(padding, Math.min(containerHeight - panelHeight - padding, y))
+        
+        // 他のパネルと重なりをチェック
+        let overlaps = false
+        for (const panel of panels) {
+          if (checkOverlap(x, y, panelWidth, panelHeight, panel.x, panel.y, panel.width, panel.height, padding)) {
+            overlaps = true
+            break
+          }
+        }
+        
+        if (!overlaps) {
+          placed = true
+        }
+        attempts++
+      }
+      
+      // 初速度を設定（ゆっくりランダム方向）
+      const angle = seededRandom(i * 41) * Math.PI * 2
+      const speed = 0.3 + seededRandom(i * 53) * 0.4
+      
+      panels.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        width: panelWidth,
+        height: panelHeight,
+        rotate: (seededRandom(i * 67) - 0.5) * 8,
+        appeared: false
+      })
+    }
+    
+    return panels
+  }, [seededRandom, checkOverlap])
+
+  // 物理シミュレーション更新
+  const updatePhysics = useCallback(() => {
+    setPanelPhysics(prev => {
+      if (prev.length === 0) return prev
+      
+      const containerWidth = containerRef.current?.clientWidth || 600
+      const containerHeight = containerRef.current?.clientHeight || 450
+      const padding = 10
+      const friction = 0.995  // 摩擦
+      const repulsion = 0.8   // 反発力
+      const minSpeed = 0.05   // 最小速度
+      
+      const newPanels = prev.map((panel, i) => {
+        let { x, y, vx, vy, width, height, rotate, appeared } = { ...panel }
+        
+        // 出現アニメーション
+        if (!appeared) {
+          appeared = true
+        }
+        
+        // 位置更新
+        x += vx
+        y += vy
+        
+        // 壁との衝突
+        if (x < padding) {
+          x = padding
+          vx = Math.abs(vx) * repulsion
+        }
+        if (x > containerWidth - width - padding) {
+          x = containerWidth - width - padding
+          vx = -Math.abs(vx) * repulsion
+        }
+        if (y < padding) {
+          y = padding
+          vy = Math.abs(vy) * repulsion
+        }
+        if (y > containerHeight - height - padding) {
+          y = containerHeight - height - padding
+          vy = -Math.abs(vy) * repulsion
+        }
+        
+        // 他のパネルとの衝突検出と反発
+        for (let j = 0; j < prev.length; j++) {
+          if (i === j) continue
+          
+          const other = prev[j]
+          
+          // 衝突判定（AABB）
+          if (checkOverlap(x, y, width, height, other.x, other.y, other.width, other.height, 5)) {
+            // 中心点
+            const cx1 = x + width / 2
+            const cy1 = y + height / 2
+            const cx2 = other.x + other.width / 2
+            const cy2 = other.y + other.height / 2
+            
+            // 反発方向
+            const dx = cx1 - cx2
+            const dy = cy1 - cy2
+            const dist = Math.sqrt(dx * dx + dy * dy) || 1
+            
+            // 反発力を適用
+            const force = repulsion * 1.5
+            vx += (dx / dist) * force
+            vy += (dy / dist) * force
+            
+            // 位置を少し離す
+            x += (dx / dist) * 2
+            y += (dy / dist) * 2
+          }
+        }
+        
+        // 摩擦
+        vx *= friction
+        vy *= friction
+        
+        // 速度が小さくなったらランダムな微小速度を加える（ふわふわ感）
+        const speed = Math.sqrt(vx * vx + vy * vy)
+        if (speed < minSpeed) {
+          const angle = Math.random() * Math.PI * 2
+          const nudge = 0.1 + Math.random() * 0.1
+          vx += Math.cos(angle) * nudge
+          vy += Math.sin(angle) * nudge
+        }
+        
+        return { x, y, vx, vy, width, height, rotate, appeared }
+      })
+      
+      return newPanels
+    })
+    
+    animationRef.current = requestAnimationFrame(updatePhysics)
+  }, [checkOverlap])
+
+  // パネル物理状態の初期化
+  useEffect(() => {
+    if (currentNodes.length === 0) {
+      setPanelPhysics([])
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current)
+        animationRef.current = null
+      }
+      return
+    }
+    
+    // コンテナサイズを取得（デフォルト値を使用）
+    const containerWidth = containerRef.current?.clientWidth || 600
+    const containerHeight = containerRef.current?.clientHeight || 450
+    
+    // 初期位置を生成
+    const initialPanels = generateInitialPositions(currentNodes.length, containerWidth, containerHeight)
+    setPanelPhysics(initialPanels)
+    
+    // アニメーション開始
+    if (animationRef.current) {
+      cancelAnimationFrame(animationRef.current)
+    }
+    animationRef.current = requestAnimationFrame(updatePhysics)
+    
+    return () => {
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current)
+        animationRef.current = null
+      }
+    }
+  }, [currentNodes, generateInitialPositions, updatePhysics])
+
+  // Leaflet読み込みと地図初期化
+  useEffect(() => {
+    if (recommendedPlaces.length === 0 || !showMap) {
+      // 地図をクリーンアップ
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove()
+        mapInstanceRef.current = null
+      }
+      return
+    }
+
+    // Leaflet CDNを読み込み
+    const loadLeaflet = async () => {
+      // CSSが読み込まれていなければ追加
+      if (!document.querySelector('link[href*="leaflet.css"]')) {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+        document.head.appendChild(link)
+      }
+
+      // JSが読み込まれていなければ追加
+      if (!window.L) {
+        await new Promise<void>((resolve) => {
+          const script = document.createElement('script')
+          script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+          script.onload = () => resolve()
+          document.head.appendChild(script)
+        })
+      }
+
+      // 少し待ってから地図を初期化（DOMが準備されるのを待つ）
+      setTimeout(() => {
+        if (!mapContainerRef.current || !window.L) return
+
+        // 既存の地図を削除
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.remove()
+          mapInstanceRef.current = null
+        }
+
+        const L = window.L
+
+        // グローバル関数: ポップアップからカードへスクロール
+        window.scrollToPlaceCard = (index: number) => {
+          setSelectedPlaceIndex(index)
+          const cardElement = document.getElementById(`place-card-${index}`)
+          if (cardElement) {
+            cardElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
+        }
+
+        // 地図を作成
+        const map = L.map(mapContainerRef.current, {
+          scrollWheelZoom: true,
+          dragging: true
+        })
+
+        // OpenStreetMapタイルを追加
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenStreetMap contributors'
+        }).addTo(map)
+
+        // マーカーを追加
+        const bounds: [number, number][] = []
+        
+        // 現在地マーカー（青）
+        if (lat && lng) {
+          const currentLatLng: [number, number] = [parseFloat(lat), parseFloat(lng)]
+          bounds.push(currentLatLng)
+          
+          const currentIcon = L.divIcon({
+            className: 'custom-marker',
+            html: '<div style="width: 16px; height: 16px; background: #3b82f6; border: 3px solid white; border-radius: 50%; box-shadow: 0 2px 8px rgba(0,0,0,0.3);"></div>',
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+          })
+          
+          L.marker(currentLatLng, { icon: currentIcon })
+            .addTo(map)
+            .bindPopup('<b>📍 現在地</b>')
+        }
+
+        // 店舗マーカー
+        recommendedPlaces.forEach((item, index) => {
+          const place = item.place
+          if (place.location) {
+            const latlng: [number, number] = [place.location.latitude, place.location.longitude]
+            bounds.push(latlng)
+
+            const markerIcon = L.divIcon({
+              className: 'custom-marker',
+              html: `<div style="
+                width: 28px; 
+                height: 28px; 
+                background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); 
+                border: 3px solid white; 
+                border-radius: 50%; 
+                box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: white;
+                font-weight: bold;
+                font-size: 12px;
+              ">${index + 1}</div>`,
+              iconSize: [34, 34],
+              iconAnchor: [17, 17]
+            })
+
+            let closeTimeout: ReturnType<typeof setTimeout> | null = null
+            
+            const marker = L.marker(latlng, { icon: markerIcon })
+              .addTo(map)
+              .bindPopup(`
+                <div class="marker-popup" data-index="${index}" style="min-width: 180px;">
+                  <b style="font-size: 14px; color: #1f2937;">${index + 1}. ${place.displayName.text}</b><br/>
+                  <span style="font-size: 11px; color: #6b7280; line-height: 1.4; display: block; margin: 4px 0;">${place.formattedAddress}</span>
+                  ${place.rating ? `<span style="font-size: 12px;">⭐ ${place.rating}</span>` : ''}
+                  <button class="popup-scroll-btn" onclick="window.scrollToPlaceCard(${index})">
+                    📋 詳細を見る
+                  </button>
+                </div>
+              `, { closeButton: true, autoClose: false, closeOnClick: false })
+            
+            // マウスオーバーで吹き出し表示
+            marker.on('mouseover', () => {
+              if (closeTimeout) {
+                clearTimeout(closeTimeout)
+                closeTimeout = null
+              }
+              marker.openPopup()
+            })
+            
+            // マウスアウトで遅延後に閉じる（吹き出しへ移動する猶予）
+            marker.on('mouseout', () => {
+              closeTimeout = setTimeout(() => {
+                marker.closePopup()
+              }, 300)
+            })
+            
+            // 吹き出しが開いた時にホバー検知を追加
+            marker.on('popupopen', () => {
+              const popupEl = document.querySelector(`.marker-popup[data-index="${index}"]`)?.closest('.leaflet-popup')
+              if (popupEl) {
+                popupEl.addEventListener('mouseenter', () => {
+                  if (closeTimeout) {
+                    clearTimeout(closeTimeout)
+                    closeTimeout = null
+                  }
+                })
+                popupEl.addEventListener('mouseleave', () => {
+                  closeTimeout = setTimeout(() => {
+                    marker.closePopup()
+                  }, 300)
+                })
+              }
+            })
+          }
+        })
+
+        // 全マーカーが見えるように調整
+        if (bounds.length > 0) {
+          const latLngBounds = L.latLngBounds(bounds)
+          map.fitBounds(latLngBounds, { padding: [50, 50], maxZoom: 15 })
+          mapBoundsRef.current = latLngBounds // 初期boundsを保存
+        }
+
+        mapInstanceRef.current = map
+      }, 100)
+    }
+
+    loadLeaflet()
+
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove()
+        mapInstanceRef.current = null
+      }
+    }
+  }, [recommendedPlaces, showMap, lat, lng])
+
+  // 地図を初期表示にリセット
+  const resetMapView = useCallback(() => {
+    if (mapInstanceRef.current && mapBoundsRef.current) {
+      mapInstanceRef.current.fitBounds(mapBoundsRef.current, { padding: [50, 50], maxZoom: 15 })
+      setSelectedPlaceIndex(null)
+    }
+  }, [])
+
+  // 地図セクションへスクロール
+  const scrollToMap = useCallback(() => {
+    if (mapSectionRef.current) {
+      mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [])
+
+  // スクロール検知で「地図へ」ボタンの表示制御
+  useEffect(() => {
+    if (recommendedPlaces.length === 0 || !showMap) {
+      setShowBackToMapButton(false)
+      return
+    }
+
+    const handleScroll = () => {
+      if (mapSectionRef.current) {
+        const rect = mapSectionRef.current.getBoundingClientRect()
+        // 地図セクションが画面外に出たらボタンを表示
+        setShowBackToMapButton(rect.bottom < 100)
+      }
+    }
+
+    window.addEventListener('scroll', handleScroll, { passive: true })
+    handleScroll() // 初期状態をチェック
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll)
+    }
+  }, [recommendedPlaces.length, showMap])
+
+  // 住所を整形する関数
+  const formatAddress = (fullAddress: string): string => {
+    let formatted = fullAddress
+    formatted = formatted.replace(/^日本、?\s*/g, '').replace(/^Japan,?\s*/g, '')
+    formatted = formatted.replace(/〒?[０-９0-9]{3}[-−ー]?[０-９0-9]{4}\s*/g, '')
+    formatted = formatted.replace(/([０-９0-9]+丁目)[０-９0-9]+[-−ー–—\s]*[０-９0-9]*\s*$/g, '$1')
+    formatted = formatted.replace(/[０-９0-9]+[-−ー–—][０-９0-9]+[-−ー–—]?[０-９0-9]*\s*$/g, '')
+    formatted = formatted.replace(/[,、\s]+$/g, '').trim()
+    return formatted
+  }
+
+  // 現在地を取得
+  const getCurrentLocation = async () => {
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          const latValue = position.coords.latitude.toString()
+          const lngValue = position.coords.longitude.toString()
+          
+          setLat(latValue)
+          setLng(lngValue)
+          
+          // 逆ジオコーディングで住所を取得
+          try {
+            const url = `http://localhost:8080/api/google/reverse-geocode?lat=${latValue}&lng=${lngValue}`
+            const response = await fetch(url)
+            if (response.ok) {
+              const data = await response.json()
+              const formattedAddress = formatAddress(data.address)
+              setAddress(formattedAddress)
+            }
+          } catch (err) {
+            console.error('住所取得エラー:', err)
+          }
+        },
+        (error) => {
+          setError('現在地の取得に失敗しました: ' + error.message)
+        }
+      )
+    } else {
+      setError('お使いのブラウザは位置情報に対応していません')
+    }
+  }
+
+  // ワードツリーを取得
+  const fetchMoodTree = async () => {
+    setMoodTreeLoading(true)
+    setMoodTreeError(null)
+    
+    try {
+      const response = await fetch('http://localhost:8080/api/gourmet/mood-tree')
+      if (!response.ok) {
+        throw new Error('ワードツリーの取得に失敗しました')
+      }
+      const data = await response.json()
+      setMoodTree(data)
+      setCurrentNodes(data)
+      setNodeHistory([])
+      setSelectedPath([])
+    } catch (err) {
+      console.error('ワードツリー取得エラー:', err)
+      setMoodTreeError(err instanceof Error ? err.message : 'ワードツリーの取得に失敗しました')
+    } finally {
+      setMoodTreeLoading(false)
+    }
+  }
+
+  // 気分から探すを開始
+  const handleMoodSearchStart = () => {
+    if (searchMode === 'current' && (!lat || !lng)) {
+      setError('現在地を取得してください')
+      return
+    }
+    if (searchMode === 'address' && !address) {
+      setError('住所を入力してください')
+      return
+    }
+
+    setShowMoodSearch(true)
+    setError(null)
+    setRecommendedPlaces([])
+    setRecommendationAnalysis('')
+    fetchMoodTree()
+  }
+
+  // パネルをクリックして選択
+  const handleSelectNode = (node: MoodTreeNode) => {
+    // 子要素がある場合は次の階層を表示
+    if (node.children && node.children.length > 0) {
+      setSelectedPath(prev => [...prev, node.name])
+      setNodeHistory(prev => [...prev, currentNodes])
+      setCurrentNodes(node.children)
+    } else {
+      // 末端ノード: まだ選択されていない場合のみ追加
+      setSelectedPath(prev => {
+        // 最後の要素が同じノードなら追加しない
+        if (prev.length > 0 && prev[prev.length - 1] === node.name) {
+          return prev
+        }
+        return [...prev, node.name]
+      })
+    }
+  }
+
+  // 前の階層に戻る
+  const handleGoBack = () => {
+    if (nodeHistory.length > 0) {
+      const prevNodes = nodeHistory[nodeHistory.length - 1]
+      setNodeHistory(prev => prev.slice(0, -1))
+      setCurrentNodes(prevNodes)
+      setSelectedPath(prev => prev.slice(0, -1))
+    }
+  }
+
+  // 最初からやり直す
+  const handleReset = () => {
+    setCurrentNodes(moodTree)
+    setNodeHistory([])
+    setSelectedPath([])
+  }
+
+  // ワードパスで検索実行
+  const handleSearch = async () => {
+    if (selectedPath.length === 0) {
+      setError('気分を選択してください')
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    setShowMoodSearch(false)
+    setRecommendedPlaces([])
+    setRecommendationAnalysis('')
+
+    try {
+      // 現在地モードでも住所があれば送信（より精度の高い検索のため）
+      const requestBody = {
+        moodPath: selectedPath,
+        lat: lat ? parseFloat(lat) : 0,
+        lng: lng ? parseFloat(lng) : 0,
+        address: address || '',  // 両モードで住所があれば送信
+        count: recommendationCount
+      }
+
+      console.log('🔍 ワードパス検索API呼び出し:', requestBody)
+
+      const response = await fetch('http://localhost:8080/api/gourmet/search-by-mood-path', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(requestBody)
+      })
+
+      if (!response.ok) {
+        throw new Error('検索に失敗しました')
+      }
+
+      const data = await response.json()
+      console.log('✅ 検索結果:', data)
+
+      if (data.recommendedPlaces && data.recommendedPlaces.length > 0) {
+        setRecommendedPlaces(data.recommendedPlaces)
+        if (data.analysis) {
+          setRecommendationAnalysis(data.analysis)
+        }
+      } else {
+        setError('条件に合う店舗が見つかりませんでした')
+      }
+    } catch (err) {
+      console.error('❌ 検索エラー:', err)
+      setError(err instanceof Error ? err.message : '検索に失敗しました')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // 選択パスの表示用テキスト
+  const getPathDisplayText = () => {
+    if (selectedPath.length === 0) return ''
+    return selectedPath.join(' → ')
+  }
+
+  // パネルのスタイルを取得（階層やインデックスに応じて色を変える）
+  const getPanelStyle = (index: number, total: number) => {
+    // グラデーションカラーパレット
+    const colors = [
+      { bg: '#fef3c7', border: '#fbbf24', text: '#92400e' }, // amber
+      { bg: '#fed7aa', border: '#fb923c', text: '#9a3412' }, // orange
+      { bg: '#fecaca', border: '#f87171', text: '#991b1b' }, // red
+      { bg: '#fbcfe8', border: '#f472b6', text: '#9d174d' }, // pink
+      { bg: '#ddd6fe', border: '#a78bfa', text: '#5b21b6' }, // violet
+      { bg: '#bfdbfe', border: '#60a5fa', text: '#1e40af' }, // blue
+      { bg: '#a7f3d0', border: '#34d399', text: '#065f46' }, // emerald
+      { bg: '#d9f99d', border: '#a3e635', text: '#3f6212' }, // lime
+    ]
+    
+    const colorIndex = index % colors.length
+    return colors[colorIndex]
+  }
+
+  return (
+    <>
+      <style>{spinnerStyle}</style>
+      <div className="container">
+        <header className="header">
+          <h1>🍽️ うまいもんサーチ</h1>
+          <p>あなたの気分に合ったお店を見つけよう</p>
+        </header>
+
+        <div className="search-section">
+          <h2 style={{ marginBottom: '20px', color: '#8b5cf6' }}>検索条件</h2>
+          
+          {/* トグル: 現在地付近 / 住所入力 */}
+          <div style={{ marginBottom: '24px', display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchMode('current')
+                setAddress('')
+              }}
+              style={{
+                padding: '12px 24px',
+                borderRadius: '8px',
+                border: searchMode === 'current' ? '2px solid #8b5cf6' : '1px solid #d1d5db',
+                background: searchMode === 'current' ? '#ede9fe' : 'white',
+                color: searchMode === 'current' ? '#6d28d9' : '#374151',
+                fontWeight: searchMode === 'current' ? 'bold' : 'normal',
+                cursor: 'pointer',
+                fontSize: '1rem',
+                transition: 'all 0.2s'
+              }}
+            >
+              📍 現在地付近を探す
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchMode('address')
+                setLat('')
+                setLng('')
+              }}
+              style={{
+                padding: '12px 24px',
+                borderRadius: '8px',
+                border: searchMode === 'address' ? '2px solid #8b5cf6' : '1px solid #d1d5db',
+                background: searchMode === 'address' ? '#ede9fe' : 'white',
+                color: searchMode === 'address' ? '#6d28d9' : '#374151',
+                fontWeight: searchMode === 'address' ? 'bold' : 'normal',
+                cursor: 'pointer',
+                fontSize: '1rem',
+                transition: 'all 0.2s'
+              }}
+            >
+              📝 住所を入力する
+            </button>
+          </div>
+
+          {/* 現在地付近モード */}
+          {searchMode === 'current' && (
+            <div style={{ marginBottom: '24px', padding: '16px', background: '#f0f9ff', borderRadius: '8px', border: '1px solid #bae6fd' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: '200px' }}>
+                  {lat && lng ? (
+                    <div style={{ fontSize: '0.9rem', color: '#0369a1' }}>
+                      ✅ 現在地が設定されています
+                      <br />
+                      緯度: {lat}, 経度: {lng}
+                      {address && <><br />住所: {address}</>}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '0.9rem', color: '#64748b' }}>
+                      「現在地を取得」ボタンをクリックして位置情報を設定してください
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={getCurrentLocation}
+                  className="btn btn-secondary"
+                  style={{ whiteSpace: 'nowrap' }}
+                >
+                  📍 現在地を取得
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 住所入力モード */}
+          {searchMode === 'address' && (
+            <div style={{ marginBottom: '24px' }}>
+              <div className="form-group">
+                <label htmlFor="address">📍 住所</label>
+                <input
+                  type="text"
+                  id="address"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="例: さいたま市中央区本町西"
+                  style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #d1d5db' }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* おすすめ件数の設定 */}
+          <div style={{ marginBottom: '24px', padding: '16px', background: '#fef3c7', borderRadius: '8px', border: '1px solid #fde68a' }}>
+            <label htmlFor="recommendationCount" style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', fontWeight: '600', color: '#92400e' }}>
+              📊 AIおすすめ店舗の件数
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <input
+                type="range"
+                id="recommendationCount"
+                min="3"
+                max="20"
+                step="1"
+                value={recommendationCount}
+                onChange={(e) => setRecommendationCount(Number(e.target.value))}
+                style={{ flex: 1 }}
+              />
+              <span style={{ fontSize: '1rem', fontWeight: 'bold', color: '#92400e', minWidth: '50px', textAlign: 'right' }}>
+                {recommendationCount}件
+              </span>
+            </div>
+            <div style={{ marginTop: '8px', fontSize: '0.75rem', color: '#78350f' }}>
+              3件〜10件の範囲で調整できます
+            </div>
+          </div>
+
+          {/* 今の気分から探すボタン */}
+          <div style={{ marginBottom: '24px', textAlign: 'center' }}>
+            <button
+              type="button"
+              onClick={handleMoodSearchStart}
+              disabled={(searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address)}
+              style={{
+                padding: '16px 32px',
+                borderRadius: '12px',
+                border: 'none',
+                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                color: 'white',
+                fontWeight: 'bold',
+                fontSize: '1.1rem',
+                cursor: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 'not-allowed' : 'pointer',
+                transition: 'all 0.3s',
+                boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)',
+                opacity: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 0.6 : 1
+              }}
+            >
+              ✨ 今の気分から探す
+            </button>
+          </div>
+        </div>
+
+        {/* ワードツリーパネルモーダル */}
+        {showMoodSearch && (
+          <div style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '20px'
+          }}>
+            <div style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '32px',
+              maxWidth: '700px',
+              width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+                <h2 style={{ margin: 0, color: '#8b5cf6', fontSize: '1.5rem' }}>✨ 今の気分は？</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoodSearch(false)
+                    handleReset()
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    fontSize: '28px',
+                    cursor: 'pointer',
+                    color: '#6b7280',
+                    lineHeight: 1
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+
+              {/* 選択パスの表示 */}
+              {selectedPath.length > 0 && (
+                <div style={{
+                  marginBottom: '20px',
+                  padding: '16px',
+                  background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
+                  borderRadius: '12px',
+                  border: '1px solid #7dd3fc'
+                }}>
+                  <div style={{ fontSize: '0.85rem', color: '#0369a1', marginBottom: '8px', fontWeight: '600' }}>
+                    🎯 選択中の気分
+                  </div>
+                  <div style={{
+                    fontSize: '1rem',
+                    color: '#0c4a6e',
+                    fontWeight: '500',
+                    lineHeight: '1.6'
+                  }}>
+                    {getPathDisplayText()}
+                  </div>
+                </div>
+              )}
+
+              {/* ローディング */}
+              {moodTreeLoading && (
+                <div style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '60px 20px'
+                }}>
+                  <div style={{
+                    width: '48px',
+                    height: '48px',
+                    border: '4px solid #e5e7eb',
+                    borderTop: '4px solid #8b5cf6',
+                    borderRadius: '50%',
+                    animation: 'spin 1s linear infinite'
+                  }}></div>
+                  <p style={{ color: '#6b7280', fontSize: '0.9rem', marginTop: '16px' }}>
+                    気分リストを読み込み中...
+                  </p>
+                </div>
+              )}
+
+              {/* エラー */}
+              {moodTreeError && (
+                <div style={{
+                  padding: '16px',
+                  background: '#fef2f2',
+                  borderRadius: '8px',
+                  border: '1px solid #fecaca',
+                  color: '#991b1b',
+                  marginBottom: '20px'
+                }}>
+                  ❌ {moodTreeError}
+                </div>
+              )}
+
+              {/* パネル表示 */}
+              {!moodTreeLoading && !moodTreeError && currentNodes.length > 0 && (
+                <>
+                  {/* PC版: 画面内に収まるレイアウト / スマホ版: スクロール可能 */}
+                  <div 
+                    className="mood-panel-container"
+                    style={{
+                      position: 'relative',
+                      width: '100%',
+                      minHeight: '400px',
+                      marginBottom: '24px',
+                      overflow: 'auto',
+                      borderRadius: '16px',
+                      background: 'linear-gradient(135deg, #faf5ff 0%, #f0f9ff 50%, #f0fdf4 100%)',
+                      border: '1px solid #e5e7eb'
+                    }}
+                  >
+                    {/* 物理シミュレーション用コンテナ */}
+                    <div 
+                      ref={containerRef}
+                      className="mood-panel-inner"
+                      style={{
+                        position: 'relative',
+                        width: '100%',
+                        height: '450px'
+                      }}
+                    >
+                      {currentNodes.map((node, index) => {
+                        const colorStyle = getPanelStyle(index, currentNodes.length)
+                        const hasChildren = node.children && node.children.length > 0
+                        const physics = panelPhysics[index]
+                        
+                        if (!physics) return null
+                        
+                        return (
+                          <button
+                            key={node.name}
+                            type="button"
+                            onClick={() => handleSelectNode(node)}
+                            style={{
+                              position: 'absolute',
+                              left: `${physics.x}px`,
+                              top: `${physics.y}px`,
+                              width: `${physics.width}px`,
+                              minHeight: `${physics.height}px`,
+                              padding: '10px 8px',
+                              borderRadius: '16px',
+                              border: `2px solid ${colorStyle.border}`,
+                              background: colorStyle.bg,
+                              color: colorStyle.text,
+                              fontWeight: '600',
+                              fontSize: node.name.length > 8 ? '0.75rem' : '0.85rem',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              textAlign: 'center',
+                              boxShadow: '0 4px 12px rgba(0,0,0,0.1), 0 2px 4px rgba(0,0,0,0.06)',
+                              transform: `rotate(${physics.rotate}deg)`,
+                              animation: physics.appeared ? 'panelAppear 0.4s ease forwards' : 'none',
+                              zIndex: 10 + index,
+                              transition: 'box-shadow 0.15s ease',
+                              willChange: 'left, top',
+                              boxSizing: 'border-box'
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.boxShadow = '0 8px 24px rgba(0,0,0,0.18), 0 4px 8px rgba(0,0,0,0.1)'
+                              e.currentTarget.style.zIndex = '100'
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.1), 0 2px 4px rgba(0,0,0,0.06)'
+                              e.currentTarget.style.zIndex = String(10 + index)
+                            }}
+                          >
+                            <span style={{ 
+                              lineHeight: 1.3, 
+                              wordBreak: 'keep-all',
+                              overflowWrap: 'break-word',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 3,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                              maxWidth: '100%'
+                            }}>{node.name}</span>
+                            {hasChildren && (
+                              <span style={{ fontSize: '0.55rem', marginTop: '3px', opacity: 0.6 }}>
+                                ▼
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  
+                  {/* スクロールヒント（スマホ用） */}
+                  <div style={{
+                    display: 'none',
+                    textAlign: 'center',
+                    fontSize: '0.75rem',
+                    color: '#9ca3af',
+                    marginBottom: '16px'
+                  }}
+                  className="scroll-hint"
+                  >
+                    ↔️ スワイプでもっと見る
+                  </div>
+                </>
+              )}
+
+              {/* 末端ノードに到達した場合のメッセージ */}
+              {!moodTreeLoading && !moodTreeError && currentNodes.length === 0 && selectedPath.length > 0 && (
+                <div style={{
+                  padding: '24px',
+                  background: '#f0fdf4',
+                  borderRadius: '12px',
+                  border: '1px solid #86efac',
+                  textAlign: 'center',
+                  marginBottom: '24px'
+                }}>
+                  <div style={{ fontSize: '2rem', marginBottom: '12px' }}>🎉</div>
+                  <div style={{ color: '#166534', fontWeight: '600', fontSize: '1.1rem' }}>
+                    気分の選択が完了しました！
+                  </div>
+                  <div style={{ color: '#15803d', fontSize: '0.9rem', marginTop: '8px' }}>
+                    「検索する」ボタンを押してお店を探しましょう
+                  </div>
+                </div>
+              )}
+
+              {/* ナビゲーションボタン */}
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  {nodeHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleGoBack}
+                      style={{
+                        padding: '10px 20px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        background: 'white',
+                        color: '#374151',
+                        cursor: 'pointer',
+                        fontSize: '0.9rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      ← 戻る
+                    </button>
+                  )}
+                  {selectedPath.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleReset}
+                      style={{
+                        padding: '10px 20px',
+                        borderRadius: '8px',
+                        border: '1px solid #fca5a5',
+                        background: '#fef2f2',
+                        color: '#dc2626',
+                        cursor: 'pointer',
+                        fontSize: '0.9rem'
+                      }}
+                    >
+                      最初から
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoodSearch(false)
+                      handleReset()
+                    }}
+                    style={{
+                      padding: '10px 20px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      background: 'white',
+                      color: '#374151',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSearch}
+                    disabled={selectedPath.length === 0}
+                    style={{
+                      padding: '10px 24px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: selectedPath.length === 0 ? '#d1d5db' : 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
+                      color: 'white',
+                      fontWeight: 'bold',
+                      cursor: selectedPath.length === 0 ? 'not-allowed' : 'pointer',
+                      fontSize: '0.95rem',
+                      opacity: selectedPath.length === 0 ? 0.6 : 1,
+                      boxShadow: selectedPath.length > 0 ? '0 4px 6px rgba(139, 92, 246, 0.3)' : 'none'
+                    }}
+                  >
+                    🔍 検索する
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ローディング表示 */}
+        {loading && (
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '60px 20px',
+            marginBottom: '24px'
+          }}>
+            <div style={{
+              width: '56px',
+              height: '56px',
+              border: '4px solid #e5e7eb',
+              borderTop: '4px solid #8b5cf6',
+              borderRadius: '50%',
+              animation: 'spin 1s linear infinite',
+              marginBottom: '20px'
+            }}></div>
+            <p style={{ color: '#FFFFE0', fontSize: '1rem', margin: 0 }}>
+              AIがおすすめ店舗を選定中...
+            </p>
+            {selectedPath.length > 0 && (
+              <p style={{ color: '#9ca3af', fontSize: '0.85rem', marginTop: '8px' }}>
+                「{getPathDisplayText()}」で検索中
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* エラー表示 */}
+        {error && !loading && (
+          <div style={{
+            padding: '16px 24px',
+            background: '#fef2f2',
+            borderRadius: '12px',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            marginBottom: '24px',
+            textAlign: 'center'
+          }}>
+            ❌ {error}
+          </div>
+        )}
+
+        {/* おすすめ店舗の表示 */}
+        {recommendedPlaces.length > 0 && !loading && (
+          <>
+            <div className="results-header">
+              <h2>✨ AIおすすめ店舗</h2>
+              <div style={{ fontSize: '0.9rem', color: '#6b7280', marginTop: '0.5rem' }}>
+                {recommendedPlaces.length}件のおすすめ店舗が見つかりました
+              </div>
+              {selectedPath.length > 0 && (
+                <div style={{
+                  marginTop: '12px',
+                  padding: '12px 16px',
+                  background: '#f0f9ff',
+                  borderRadius: '8px',
+                  border: '1px solid #bae6fd',
+                  fontSize: '0.9rem',
+                  color: '#0369a1'
+                }}>
+                  🎯 検索した気分: {getPathDisplayText()}
+                </div>
+              )}
+              {recommendationAnalysis && (
+                <div style={{
+                  marginTop: '16px',
+                  padding: '16px',
+                  background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
+                  borderRadius: '12px',
+                  border: '1px solid #7dd3fc'
+                }}>
+                  <h3 style={{ marginTop: 0, marginBottom: '8px', color: '#0369a1', fontSize: '1rem' }}>
+                    💡 AIからの分析
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: '#0c4a6e', lineHeight: '1.6' }}>
+                    {recommendationAnalysis}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* 地図表示 */}
+            <div 
+              ref={mapSectionRef}
+              style={{
+                marginBottom: '24px',
+                background: 'white',
+                borderRadius: '16px',
+                padding: '16px',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+                scrollMarginTop: '20px'
+              }}
+            >
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '12px',
+                flexWrap: 'wrap',
+                gap: '8px'
+              }}>
+                <h3 style={{ margin: 0, color: '#374151', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  🗺️ 地図で見る
+                </h3>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {showMap && (
+                    <button
+                      type="button"
+                      onClick={resetMapView}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: '1px solid #3b82f6',
+                        background: '#eff6ff',
+                        color: '#1d4ed8',
+                        cursor: 'pointer',
+                        fontSize: '0.8rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                    >
+                      🔄 リセット
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowMap(!showMap)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      border: '1px solid #d1d5db',
+                      background: showMap ? '#f3f4f6' : 'white',
+                      color: '#374151',
+                      cursor: 'pointer',
+                      fontSize: '0.8rem'
+                    }}
+                  >
+                    {showMap ? '地図を隠す' : '地図を表示'}
+                  </button>
+                </div>
+              </div>
+              
+              {showMap && (
+                <>
+                  <style>{leafletStyles}</style>
+                  <div 
+                    ref={mapContainerRef}
+                    style={{
+                      width: '100%',
+                      height: '350px',
+                      borderRadius: '12px',
+                      overflow: 'hidden',
+                      border: '1px solid #e5e7eb'
+                    }}
+                  />
+                  <div style={{
+                    marginTop: '12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    fontSize: '0.75rem',
+                    color: '#6b7280'
+                  }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{
+                        width: '12px',
+                        height: '12px',
+                        background: '#3b82f6',
+                        borderRadius: '50%',
+                        border: '2px solid white',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.2)'
+                      }}></span>
+                      現在地
+                    </span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{
+                        width: '16px',
+                        height: '16px',
+                        background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                        borderRadius: '50%',
+                        border: '2px solid white',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'white',
+                        fontSize: '8px',
+                        fontWeight: 'bold'
+                      }}>1</span>
+                      店舗（番号クリックで詳細へ）
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="shop-list">
+              {recommendedPlaces.map((item, index) => (
+                <div 
+                  key={item.place.id} 
+                  id={`place-card-${index}`}
+                  style={{ 
+                    marginBottom: '24px',
+                    scrollMarginTop: '20px',
+                    transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                    transform: selectedPlaceIndex === index ? 'scale(1.01)' : 'scale(1)',
+                    boxShadow: selectedPlaceIndex === index ? '0 0 0 3px #f59e0b' : 'none',
+                    borderRadius: '12px'
+                  }}
+                >
+                  <div style={{
+                    marginBottom: '12px',
+                    padding: '12px 16px',
+                    background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
+                    borderRadius: '10px',
+                    border: '1px solid #fbbf24'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                      <span style={{
+                        width: '24px',
+                        height: '24px',
+                        background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                        borderRadius: '50%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'white',
+                        fontSize: '12px',
+                        fontWeight: 'bold'
+                      }}>{index + 1}</span>
+                      <span style={{ fontWeight: '600', color: '#92400e', fontSize: '0.9rem' }}>
+                        おすすめ理由
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: '#78350f', lineHeight: '1.5' }}>
+                      {item.reason}
+                    </p>
+                  </div>
+                  <GooglePlaceCard
+                    place={item.place}
+                    centerLat={lat ? parseFloat(lat) : undefined}
+                    centerLng={lng ? parseFloat(lng) : undefined}
+                  />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* 地図へフローティングボタン */}
+        {showBackToMapButton && (
+          <button
+            type="button"
+            onClick={scrollToMap}
+            style={{
+              position: 'fixed',
+              right: '20px',
+              bottom: '80px',
+              padding: '12px 20px',
+              borderRadius: '28px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)',
+              color: 'white',
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(59, 130, 246, 0.4), 0 2px 4px rgba(0,0,0,0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              zIndex: 1000,
+              transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+              fontSize: '0.9rem',
+              fontWeight: '600'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'scale(1.05)'
+              e.currentTarget.style.boxShadow = '0 6px 16px rgba(59, 130, 246, 0.5), 0 4px 8px rgba(0,0,0,0.15)'
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'scale(1)'
+              e.currentTarget.style.boxShadow = '0 4px 12px rgba(59, 130, 246, 0.4), 0 2px 4px rgba(0,0,0,0.1)'
+            }}
+          >
+            <span style={{ fontSize: '1.1rem' }}>🗺️</span>
+            <span>地図へ</span>
+          </button>
+        )}
+      </div>
+    </>
+  )
+}

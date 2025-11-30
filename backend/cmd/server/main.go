@@ -1,0 +1,127 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+
+	"github.com/joho/godotenv"
+	"github.com/logbii/hack1_sato/backend/google"
+	"github.com/logbii/hack1_sato/backend/vertexai"
+)
+
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
+type SuccessResponse struct {
+	Message string      `json:"message"`
+	Data    interface{} `json:"data,omitempty"`
+}
+
+var (
+	googleClient    *google.Client
+	embeddingClient *vertexai.EmbeddingClient
+)
+
+func main() {
+	// .envファイルの読み込み（ローカル開発用）
+	if err := godotenv.Load(); err != nil {
+		log.Println("警告: .envファイルが見つかりません。環境変数から読み取ります。")
+	}
+
+	// Google Places APIキーの取得
+	googleAPIKey := os.Getenv("GOOGLE_PLACES_API_KEY")
+	if googleAPIKey == "" {
+		log.Fatal("エラー: GOOGLE_PLACES_API_KEY が設定されていません")
+	}
+
+	// Vertex AI の設定を取得
+	vertexProjectID := os.Getenv("VERTEX_AI_PROJECT_ID")
+	vertexLocation := os.Getenv("VERTEX_AI_LOCATION")
+	vertexAPIKey := os.Getenv("VERTEX_AI_API_KEY")
+
+	// クライアントの初期化
+	googleClient = google.NewClient(googleAPIKey)
+
+	// Vertex AI Embeddingクライアントの初期化（オプション）
+	if vertexProjectID != "" && vertexLocation != "" && vertexAPIKey != "" {
+		embeddingClient = vertexai.NewEmbeddingClient(vertexProjectID, vertexLocation, vertexAPIKey)
+		embeddingClient.SetTargetDimensions(300)
+		log.Println("✅ Vertex AI Embeddingクライアントを初期化しました（次元数: 300）")
+	} else {
+		log.Println("⚠️ Vertex AI設定が不完全です。エンベディングフィルタは無効です")
+	}
+
+	// ルーティング
+	http.HandleFunc("/", handleRoot)
+	http.HandleFunc("/api/health", handleHealth)
+
+	// Google Places API（必要なもののみ）
+	http.HandleFunc("/api/google/search", handleGoogleSearch)
+	http.HandleFunc("/api/google/reverse-geocode", handleReverseGeocode)
+
+	// グルメサーチ
+	http.HandleFunc("/api/gourmet/mood-tree", handleGetMoodTree)
+	http.HandleFunc("/api/gourmet/search-by-mood-path", handleSearchByMoodPath)
+
+	// ツリーエディタ API
+	http.HandleFunc("/api/tree", handleGetTree)
+	http.HandleFunc("/api/tree/update", handleUpdateTree)
+
+	// CORS対応
+	handler := enableCORS(http.DefaultServeMux)
+
+	// ポート番号の取得
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	log.Printf("🍽️ うまいもんサーチ サーバー起動: http://localhost:%s\n", port)
+	if err := http.ListenAndServe(":"+port, handler); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// CORS対応のミドルウェア
+func enableCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ルートハンドラ
+func handleRoot(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(SuccessResponse{
+		Message: "うまいもんサーチ API サーバー",
+		Data: map[string]interface{}{
+			"endpoints": []string{
+				"GET /api/health - ヘルスチェック",
+				"GET /api/gourmet/mood-tree - ワードツリー取得",
+				"POST /api/gourmet/search-by-mood-path - ワードパス検索",
+				"GET /api/tree - ツリーデータ取得",
+				"PUT /api/tree/update - ツリーデータ更新",
+			},
+		},
+	})
+}
+
+// ヘルスチェック
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(SuccessResponse{
+		Message: "OK",
+	})
+}

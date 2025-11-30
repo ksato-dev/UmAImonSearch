@@ -1,0 +1,769 @@
+[
+    {
+        "name": "しょっぱいもの",
+        "children": [
+            {
+                "name": "和風のしょっぱさ",
+                "children": [
+                    {
+                        "name": "醤油ベース",
+                        "children": [
+                            {
+                                "name": "麺類",
+                                "children": [
+                                    {
+                                        "name": "がっつり食べたい",
+                                        "children": [
+                                            {
+                                                "name": "熱々のスープ",
+                                                "children": [
+                                                    {
+                                                        "name": "飲み干したくなる味",
+                                                        "children": [
+                                                            {
+                                                                "name": "濃いめの味付け",
+                                                                "children": [
+                                                                    {
+                                                                        "name": "醤油ラーメン",
+                                                                        "children": []
+                                                                    }
+                                                                ]
+                                                            },
+                                                            {
+                                                                "name": "あっさりめの味付け",
+                                                                "children": [
+                                                                    {
+                                                                        "name": "中華そば風ラーメン",
+                                                                        "children": []
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "つるっと食べたい",
+                                        "children": [
+                                            {
+                                                "name": "冷たい麺",
+                                                "children": [
+                                                    {
+                                                        "name": "ざるそば",
+                                                        "children": []
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "name": "温かい麺",
+                                                "children": [
+                                                    {
+                                                        "name": "月見うどん",
+                                                        "children": []
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "ご飯もの",
+                                "children": [
+                                    {
+                                        "name": "シンプル",
+                                        "children": [
+                                            {
+                                                "name": "卵かけご飯",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "醤油バターご飯",
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "おかずと一緒に",
+                                        "children": [
+                                            {
+                                                "name": "焼き魚定食",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "生姜焼き定食",
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "name": "塩ベース",
+                        "children": [
+                            {
+                                "name": "あっさり系",
+                                "children": [
+                                    {
+                                        "name": "塩ラーメン",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "塩おにぎり",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "梅干し",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "出汁のきいた塩気",
+                                "children": [
+                                    {
+                                        "name": "おでん",
+                                        "children": [
+                                            {
+                                                "name": "大根",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "ちくわ",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "たまご",
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "お吸い物",
+                                        "children": [
+                                            {
+                                                "name": "あおさ",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "はまぐり",
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "ジャンク＆ファストフード系",
+                "children": [
+                    {
+                        "name": "カリカリ・サクサク",
+                        "children": [
+                            {
+                                "name": "揚げ物",
+                                "children": [
+                                    {
+                                        "name": "ポテト",
+                                        "children": [
+                                            {
+                                                "name": "細いタイプ",
+                                                "children": [
+                                                    {
+                                                        "name": "シューストリングポテト",
+                                                        "children": []
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "name": "太いタイプ",
+                                                "children": [
+                                                    {
+                                                        "name": "フライドポテト（皮付き）",
+                                                        "children": []
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "フライドチキン",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "唐揚げ",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "スナック菓子",
+                                "children": [
+                                    {
+                                        "name": "ポテトチップス（うすしお）",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "ポテトチップス（コンソメ）",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "じゃがりこ（サラダ味）",
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "name": "がっつり主食系",
+                        "children": [
+                            {
+                                "name": "ハンバーガー",
+                                "children": [
+                                    {
+                                        "name": "チーズ多め",
+                                        "children": [
+                                            {
+                                                "name": "チーズバーガー",
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "ベーコン入り",
+                                        "children": [
+                                            {
+                                                "name": "ベーコンチーズバーガー",
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "ピザ",
+                                "children": [
+                                    {
+                                        "name": "濃い味",
+                                        "children": [
+                                            {
+                                                "name": "ペパロニピザ",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "ミート系ピザ",
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "シーフード",
+                                        "children": [
+                                            {
+                                                "name": "シーフードピザ",
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "塩気の強いパン",
+                                "children": [
+                                    {
+                                        "name": "ベーコンエピ",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "ソーセージロール",
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "お酒と一緒に楽しむ系",
+                "children": [
+                    {
+                        "name": "つまみでちびちび",
+                        "children": [
+                            {
+                                "name": "塩味ナッツ",
+                                "children": [
+                                    {
+                                        "name": "ミックスナッツ",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "ピスタチオ",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "乾きもの",
+                                "children": [
+                                    {
+                                        "name": "いか燻製",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "ビーフジャーキー",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "漬物",
+                                "children": [
+                                    {
+                                        "name": "きゅうりの浅漬け",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "たくあん",
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "name": "温かいおつまみ",
+                        "children": [
+                            {
+                                "name": "居酒屋メニュー",
+                                "children": [
+                                    {
+                                        "name": "枝豆（塩ゆで）",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "塩だれキャベツ",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "フライドポテト（のり塩）",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "肉系おつまみ",
+                                "children": [
+                                    {
+                                        "name": "焼き鳥（塩）",
+                                        "children": [
+                                            {
+                                                "name": "ねぎま",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "もも",
+                                                "children": []
+                                            },
+                                            {
+                                                "name": "砂肝",
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "ソーセージ盛り合わせ",
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "ごはんが進む系",
+                "children": [
+                    {
+                        "name": "肉のおかず",
+                        "children": []
+                    },
+                    {
+                        "name": "魚のおかず",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "麺類",
+                "children": [
+                    {
+                        "name": "ラーメン",
+                        "children": [
+                            {
+                                "name": "醤油ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "塩ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "味噌ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "豚骨ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "鶏白湯ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "家系ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "二郎系ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "担々麺",
+                                "children": []
+                            },
+                            {
+                                "name": "煮干し系ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "海鮮系ラーメン",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "うどん",
+                        "children": []
+                    },
+                    {
+                        "name": "そば",
+                        "children": []
+                    },
+                    {
+                        "name": "パスタ",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "パン＆サンドイッチ系",
+                "children": [
+                    {
+                        "name": "惣菜パン",
+                        "children": []
+                    },
+                    {
+                        "name": "サンドイッチ",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "洋風のおかず系",
+                "children": [
+                    {
+                        "name": "肉料理",
+                        "children": []
+                    },
+                    {
+                        "name": "ポテト系",
+                        "children": []
+                    },
+                    {
+                        "name": "チーズ＆前菜",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "中華のしょっぱさ",
+                "children": [
+                    {
+                        "name": "炒め物",
+                        "children": [
+                            {
+                                "name": "回鍋肉",
+                                "children": []
+                            },
+                            {
+                                "name": "青椒肉絲",
+                                "children": []
+                            },
+                            {
+                                "name": "ニラレバ炒め",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "点心",
+                        "children": [
+                            {
+                                "name": "焼き餃子",
+                                "children": []
+                            },
+                            {
+                                "name": "水餃子",
+                                "children": []
+                            },
+                            {
+                                "name": "シュウマイ",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "ヘルシー系しょっぱさ",
+                "children": []
+            }
+        ]
+    },
+    {
+        "name": "辛いものが食べたい",
+        "children": [
+            {
+                "name": "ガツンと汗をかきたい",
+                "children": [
+                    {
+                        "name": "アジア系",
+                        "children": [
+                            {
+                                "name": "韓国料理",
+                                "children": [
+                                    {
+                                        "name": "鍋",
+                                        "children": [
+                                            {
+                                                "name": "チゲ",
+                                                "children": [
+                                                    {
+                                                        "name": "純豆腐チゲ",
+                                                        "children": [
+                                                            {
+                                                                "name": "ぐつぐつ煮えたスープ",
+                                                                "children": [
+                                                                    {
+                                                                        "name": "卵を落とす",
+                                                                        "children": [
+                                                                            {
+                                                                                "name": "白ごはんをイン",
+                                                                                "children": [
+                                                                                    {
+                                                                                        "name": "口の中ヒリヒリだけど幸せ",
+                                                                                        "children": []
+                                                                                    }
+                                                                                ]
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "name": "石鍋のチーズトッピング",
+                                                                        "children": []
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    },
+                                                    {
+                                                        "name": "キムチチゲ",
+                                                        "children": []
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "焼肉",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "タイ料理",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "ラーメン系",
+                        "children": [
+                            {
+                                "name": "激辛味噌ラーメン",
+                                "children": []
+                            },
+                            {
+                                "name": "辛さマシマシ担々麺",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "カリッとした辛さを楽しみたい",
+                "children": [
+                    {
+                        "name": "揚げ物",
+                        "children": [
+                            {
+                                "name": "韓国チキン",
+                                "children": [
+                                    {
+                                        "name": "ヤンニョムチキン",
+                                        "children": [
+                                            {
+                                                "name": "甘辛ダレたっぷり",
+                                                "children": [
+                                                    {
+                                                        "name": "手がベタベタになる",
+                                                        "children": [
+                                                            {
+                                                                "name": "ビールが欲しくなる",
+                                                                "children": [
+                                                                    {
+                                                                        "name": "追いポテト",
+                                                                        "children": [
+                                                                            {
+                                                                                "name": "チーズボール追加",
+                                                                                "children": [
+                                                                                    {
+                                                                                        "name": "今日は完全にチートデー宣言",
+                                                                                        "children": []
+                                                                                    }
+                                                                                ]
+                                                                            }
+                                                                        ]
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "ハニーマスタード味とハーフ\u0026ハーフ",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "四川風唐揚げ",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "スナック",
+                        "children": [
+                            {
+                                "name": "激辛ポテチ",
+                                "children": []
+                            },
+                            {
+                                "name": "唐辛子せんべい",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "じんわりつまみながら飲みたい",
+                "children": [
+                    {
+                        "name": "居酒屋メニュー",
+                        "children": [
+                            {
+                                "name": "辛口よだれ鶏",
+                                "children": [
+                                    {
+                                        "name": "山椒ビリビリ",
+                                        "children": [
+                                            {
+                                                "name": "タレをきゅうりにも絡める",
+                                                "children": [
+                                                    {
+                                                        "name": "締めに白飯",
+                                                        "children": [
+                                                            {
+                                                                "name": "タレを全部かける",
+                                                                "children": [
+                                                                    {
+                                                                        "name": "生卵を落としてマイルドに",
+                                                                        "children": [
+                                                                            {
+                                                                                "name": "ネギを山盛り",
+                                                                                "children": [
+                                                                                    {
+                                                                                        "name": "無限によだれ鶏丼が食べられそう",
+                                                                                        "children": []
+                                                                                    }
+                                                                                ]
+                                                                            }
+                                                                        ]
+                                                                    }
+                                                                ]
+                                                            }
+                                                        ]
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "name": "追い山椒で痺れレベルアップ",
+                                                "children": []
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "name": "ピリ辛バンバンジー",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "ピリ辛ホルモン炒め",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "家でつくる",
+                        "children": [
+                            {
+                                "name": "麻婆豆腐",
+                                "children": []
+                            },
+                            {
+                                "name": "キムチ納豆冷奴",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+]
