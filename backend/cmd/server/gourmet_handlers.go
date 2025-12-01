@@ -430,11 +430,16 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		log.Println("[YouTube検索] YOUTUBE_API_KEYが設定されていません。動画検索をスキップします")
 	}
 
-	// 画像URLを生成して追加
+	// 画像URLを生成して追加（最大5枚に制限 - 最初の写真ほど関連性が高い傾向）
 	placesAPIKey := os.Getenv("GOOGLE_PLACES_API_KEY")
 	if placesAPIKey != "" {
+		const maxPhotos = 5
 		for i := range recommendedPlaces {
 			place := &recommendedPlaces[i].Place
+			// 写真数を制限
+			if len(place.Photos) > maxPhotos {
+				place.Photos = place.Photos[:maxPhotos]
+			}
 			for j := range place.Photos {
 				if place.Photos[j].Name != "" {
 					place.Photos[j].URL = fmt.Sprintf("https://places.googleapis.com/v1/%s/media?maxWidthPx=800&key=%s", place.Photos[j].Name, placesAPIKey)

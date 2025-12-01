@@ -102,6 +102,122 @@ func handleGetTree(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+// AddFreewordRequest はフリーワード追加リクエスト
+type AddFreewordRequest struct {
+	Freeword string `json:"freeword"`
+}
+
+// handleAddFreeword はフリーワードをツリーに追加するハンドラ
+func handleAddFreeword(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "POST" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "POSTメソッドのみ対応"})
+		return
+	}
+
+	// リクエストボディを読み込み
+	var req AddFreewordRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "リクエストの解析に失敗しました"})
+		return
+	}
+	defer r.Body.Close()
+
+	if req.Freeword == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "フリーワードが空です"})
+		return
+	}
+
+	// 現在のツリーを読み込み
+	treePath := getTreeFilePath()
+	data, err := os.ReadFile(treePath)
+	if err != nil {
+		log.Printf("❌ ツリーファイル読み込みエラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "ツリーファイルの読み込みに失敗しました"})
+		return
+	}
+
+	var tree []TreeNode
+	if err := json.Unmarshal(data, &tree); err != nil {
+		log.Printf("❌ JSON パースエラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "JSONのパースに失敗しました"})
+		return
+	}
+
+	// 「フリーワード検索履歴」カテゴリを探す、なければ作成
+	freewordCategoryName := "フリーワード検索履歴"
+	var freewordCategory *TreeNode
+	for i := range tree {
+		if tree[i].Name == freewordCategoryName {
+			freewordCategory = &tree[i]
+			break
+		}
+	}
+
+	if freewordCategory == nil {
+		// 新しいカテゴリを作成
+		newCategory := TreeNode{
+			Name:     freewordCategoryName,
+			Children: []TreeNode{},
+		}
+		tree = append(tree, newCategory)
+		freewordCategory = &tree[len(tree)-1]
+		log.Printf("📁 新しいカテゴリを作成: %s", freewordCategoryName)
+	}
+
+	// 重複チェック
+	for _, child := range freewordCategory.Children {
+		if child.Name == req.Freeword {
+			log.Printf("ℹ️ フリーワードは既に存在します: %s", req.Freeword)
+			json.NewEncoder(w).Encode(SuccessResponse{
+				Message: "フリーワードは既に登録されています",
+				Data: map[string]interface{}{
+					"freeword": req.Freeword,
+					"exists":   true,
+				},
+			})
+			return
+		}
+	}
+
+	// フリーワードを追加
+	newNode := TreeNode{
+		Name:     req.Freeword,
+		Children: []TreeNode{},
+	}
+	freewordCategory.Children = append(freewordCategory.Children, newNode)
+
+	// 整形して保存
+	formattedJSON, err := json.MarshalIndent(tree, "", "    ")
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "JSONの整形に失敗しました"})
+		return
+	}
+
+	if err := os.WriteFile(treePath, formattedJSON, 0644); err != nil {
+		log.Printf("❌ ファイル書き込みエラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "ファイルの書き込みに失敗しました"})
+		return
+	}
+
+	log.Printf("✅ フリーワードを追加しました: %s", req.Freeword)
+	json.NewEncoder(w).Encode(SuccessResponse{
+		Message: "フリーワードを追加しました",
+		Data: map[string]interface{}{
+			"freeword": req.Freeword,
+			"category": freewordCategoryName,
+		},
+	})
+}
+
 // handleUpdateTree はツリーデータを更新するハンドラ
 func handleUpdateTree(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")

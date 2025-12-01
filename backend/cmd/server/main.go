@@ -69,6 +69,7 @@ func main() {
 	// ツリーエディタ API
 	http.HandleFunc("/api/tree", handleGetTree)
 	http.HandleFunc("/api/tree/update", handleUpdateTree)
+	http.HandleFunc("/api/tree/add-freeword", handleAddFreeword)
 
 	// CORS対応
 	handler := enableCORS(http.DefaultServeMux)

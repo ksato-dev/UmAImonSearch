@@ -217,6 +217,9 @@ export default function GourmetSearch() {
   const [moodTreeLoading, setMoodTreeLoading] = useState(false)
   const [moodTreeError, setMoodTreeError] = useState<string | null>(null)
   const [showMoodSearch, setShowMoodSearch] = useState(false)
+  const [showFreewordInput, setShowFreewordInput] = useState(false)
+  const [freewordQuery, setFreewordQuery] = useState('')
+  const [addedFreewords, setAddedFreewords] = useState<string[]>([])
   
   // 選択パス: [{node, children}] の形式で階層を管理
   const [selectedPath, setSelectedPath] = useState<string[]>([])
@@ -838,7 +841,7 @@ export default function GourmetSearch() {
   }
 
   // ワードツリーを取得
-  const fetchMoodTree = async () => {
+  const fetchMoodTree = async (resetSelection = false) => {
     setMoodTreeLoading(true)
     setMoodTreeError(null)
     
@@ -851,7 +854,11 @@ export default function GourmetSearch() {
       setMoodTree(data)
       setCurrentNodes(data)
       setNodeHistory([])
-      setSelectedPath([])
+      // resetSelectionがtrueの場合のみ選択をクリア
+      if (resetSelection) {
+        setSelectedPath([])
+        setAddedFreewords([])
+      }
     } catch (err) {
       console.error('ワードツリー取得エラー:', err)
       setMoodTreeError(err instanceof Error ? err.message : 'ワードツリーの取得に失敗しました')
@@ -920,12 +927,28 @@ export default function GourmetSearch() {
     setCurrentNodes(moodTree)
     setNodeHistory([])
     setSelectedPath([])
+    setAddedFreewords([])
+  }
+
+  // ツリーを再読み込み（選択状態は維持）
+  const refreshMoodTree = async () => {
+    try {
+      const response = await fetch('http://localhost:8080/api/gourmet/mood-tree')
+      if (!response.ok) {
+        throw new Error('ワードツリーの取得に失敗しました')
+      }
+      const data = await response.json()
+      setMoodTree(data)
+      // currentNodesとnodeHistoryは維持（選択状態を保持）
+    } catch (err) {
+      console.error('ワードツリー再読み込みエラー:', err)
+    }
   }
 
   // ワードパスで検索実行
   const handleSearch = async () => {
-    if (selectedPath.length === 0) {
-      setError('気分を選択してください')
+    if (selectedPath.length === 0 && addedFreewords.length === 0) {
+      setError('気分を選択するか、フリーワードを追加してください')
       return
     }
 
@@ -956,9 +979,12 @@ export default function GourmetSearch() {
     }, 1500)
 
     try {
+      // selectedPathとaddedFreewordsを結合
+      const combinedMoodPath = [...selectedPath, ...addedFreewords]
+      
       // 現在地モードでも住所があれば送信（より精度の高い検索のため）
       const requestBody = {
-        moodPath: selectedPath,
+        moodPath: combinedMoodPath,
         lat: lat ? parseFloat(lat) : 0,
         lng: lng ? parseFloat(lng) : 0,
         address: address || '',  // 両モードで住所があれば送信
@@ -1006,6 +1032,60 @@ export default function GourmetSearch() {
       setLoadingProgress(0)
       setLoadingStep('')
     }
+  }
+
+  // フリーワードをツリーに追加
+  const handleAddFreeword = async () => {
+    if (!freewordQuery.trim()) {
+      setError('フリーワードを入力してください')
+      return
+    }
+
+    const trimmedFreeword = freewordQuery.trim()
+    
+    // 重複チェック
+    if (addedFreewords.includes(trimmedFreeword)) {
+      setError('同じフリーワードが既に追加されています')
+      return
+    }
+
+    setError(null)
+
+    try {
+      // フリーワードをワードツリーに追加
+      const addFreewordResponse = await fetch('http://localhost:8080/api/tree/add-freeword', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ freeword: trimmedFreeword })
+      })
+      
+      if (addFreewordResponse.ok) {
+        const addResult = await addFreewordResponse.json()
+        console.log('✅ フリーワードをツリーに追加:', addResult)
+        
+        // フリーワードリストに追加
+        setAddedFreewords(prev => [...prev, trimmedFreeword])
+        
+        // ツリーを再読み込み（選択状態は維持）
+        await refreshMoodTree()
+        
+        // モーダルを閉じてフリーワードをクリア
+        setShowFreewordInput(false)
+        setFreewordQuery('')
+      } else {
+        throw new Error('フリーワードの追加に失敗しました')
+      }
+    } catch (err) {
+      console.error('❌ フリーワード追加エラー:', err)
+      setError(err instanceof Error ? err.message : 'フリーワードの追加に失敗しました')
+    }
+  }
+
+  // フリーワードを削除
+  const removeFreeword = (freeword: string) => {
+    setAddedFreewords(prev => prev.filter(f => f !== freeword))
   }
 
   // 選択パスの表示用テキスト
@@ -1195,7 +1275,6 @@ export default function GourmetSearch() {
                   type="button"
                   onClick={() => {
                     setShowMoodSearch(false)
-                    handleReset()
                   }}
                   style={{
                     background: 'none',
@@ -1229,6 +1308,69 @@ export default function GourmetSearch() {
                     lineHeight: '1.6'
                   }}>
                     {getPathDisplayText()}
+                  </div>
+                </div>
+              )}
+
+              {/* 追加フリーワードの表示 */}
+              {addedFreewords.length > 0 && (
+                <div style={{
+                  marginBottom: '20px',
+                  padding: '16px',
+                  background: 'linear-gradient(135deg, #fefce8 0%, #fef9c3 100%)',
+                  borderRadius: '12px',
+                  border: '1px solid #fde047'
+                }}>
+                  <div style={{ fontSize: '0.85rem', color: '#a16207', marginBottom: '12px', fontWeight: '600' }}>
+                    ✏️ 追加フリーワード
+                  </div>
+                  <div style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '8px'
+                  }}>
+                    {addedFreewords.map((freeword, index) => (
+                      <div
+                        key={index}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '6px 10px',
+                          background: 'white',
+                          borderRadius: '20px',
+                          border: '1px solid #fbbf24',
+                          fontSize: '0.9rem',
+                          color: '#92400e',
+                          fontWeight: '500'
+                        }}
+                      >
+                        <span>{freeword}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeFreeword(freeword)}
+                          style={{
+                            background: '#fef3c7',
+                            border: 'none',
+                            borderRadius: '50%',
+                            width: '18px',
+                            height: '18px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            color: '#b45309',
+                            fontSize: '12px',
+                            fontWeight: 'bold',
+                            lineHeight: 1,
+                            padding: 0
+                          }}
+                          title="削除"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -1447,7 +1589,6 @@ export default function GourmetSearch() {
                     type="button"
                     onClick={() => {
                       setShowMoodSearch(false)
-                      handleReset()
                     }}
                     style={{
                       padding: '10px 20px',
@@ -1459,28 +1600,181 @@ export default function GourmetSearch() {
                       fontSize: '0.9rem'
                     }}
                   >
-                    キャンセル
+                    閉じる
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    style={{
+                      padding: '10px 20px',
+                      borderRadius: '8px',
+                      border: '1px solid #ef4444',
+                      background: 'white',
+                      color: '#ef4444',
+                      cursor: 'pointer',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    リセット
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFreewordInput(true)}
+                    style={{
+                      padding: '10px 24px',
+                      borderRadius: '8px',
+                      border: '2px solid #f59e0b',
+                      background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
+                      color: '#92400e',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      fontSize: '0.95rem',
+                      boxShadow: '0 4px 6px rgba(245, 158, 11, 0.2)'
+                    }}
+                  >
+                    ✏️ フリーワード追加
                   </button>
                   <button
                     type="button"
                     onClick={handleSearch}
-                    disabled={selectedPath.length === 0}
+                    disabled={selectedPath.length === 0 && addedFreewords.length === 0}
                     style={{
                       padding: '10px 24px',
                       borderRadius: '8px',
                       border: 'none',
-                      background: selectedPath.length === 0 ? '#d1d5db' : 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
+                      background: (selectedPath.length === 0 && addedFreewords.length === 0) ? '#d1d5db' : 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
                       color: 'white',
                       fontWeight: 'bold',
-                      cursor: selectedPath.length === 0 ? 'not-allowed' : 'pointer',
+                      cursor: (selectedPath.length === 0 && addedFreewords.length === 0) ? 'not-allowed' : 'pointer',
                       fontSize: '0.95rem',
-                      opacity: selectedPath.length === 0 ? 0.6 : 1,
-                      boxShadow: selectedPath.length > 0 ? '0 4px 6px rgba(139, 92, 246, 0.3)' : 'none'
+                      opacity: (selectedPath.length === 0 && addedFreewords.length === 0) ? 0.6 : 1,
+                      boxShadow: (selectedPath.length > 0 || addedFreewords.length > 0) ? '0 4px 6px rgba(139, 92, 246, 0.3)' : 'none'
                     }}
                   >
                     🔍 検索する
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* フリーワード入力モーダル */}
+        {showFreewordInput && (
+          <div style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '20px'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowFreewordInput(false)
+          }}
+          >
+            <div style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '32px',
+              maxWidth: '500px',
+              width: '100%',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)'
+            }}>
+              <h3 style={{ margin: '0 0 8px 0', color: '#1f2937', fontSize: '1.25rem' }}>
+                ✏️ フリーワードを追加
+              </h3>
+              <p style={{ margin: '0 0 20px 0', color: '#6b7280', fontSize: '0.9rem' }}>
+                検索キーワードをワードツリーに追加します。追加後「検索する」ボタンで検索できます。
+              </p>
+              
+              <input
+                type="text"
+                value={freewordQuery}
+                onChange={(e) => setFreewordQuery(e.target.value)}
+                placeholder="例: 個室のある静かな居酒屋、子連れOKのイタリアン"
+                style={{
+                  width: '100%',
+                  padding: '14px 16px',
+                  borderRadius: '10px',
+                  border: '2px solid #e5e7eb',
+                  fontSize: '1rem',
+                  marginBottom: '16px',
+                  outline: 'none',
+                  transition: 'border-color 0.2s',
+                  boxSizing: 'border-box'
+                }}
+                onFocus={(e) => e.target.style.borderColor = '#f59e0b'}
+                onBlur={(e) => e.target.style.borderColor = '#e5e7eb'}
+                autoFocus
+              />
+
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
+                <span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>例:</span>
+                {['がっつり肉料理', '女子会向けおしゃれカフェ', 'ひとり飲みできる店', 'ヘルシーランチ'].map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    onClick={() => setFreewordQuery(example)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '16px',
+                      border: '1px solid #e5e7eb',
+                      background: '#f9fafb',
+                      color: '#4b5563',
+                      fontSize: '0.8rem',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    {example}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFreewordInput(false)
+                    setFreewordQuery('')
+                  }}
+                  style={{
+                    padding: '12px 24px',
+                    borderRadius: '8px',
+                    border: '1px solid #d1d5db',
+                    background: 'white',
+                    color: '#374151',
+                    cursor: 'pointer',
+                    fontSize: '0.95rem'
+                  }}
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddFreeword}
+                  disabled={!freewordQuery.trim()}
+                  style={{
+                    padding: '12px 24px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: !freewordQuery.trim() ? '#d1d5db' : 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                    color: 'white',
+                    fontWeight: 'bold',
+                    cursor: !freewordQuery.trim() ? 'not-allowed' : 'pointer',
+                    fontSize: '0.95rem',
+                    opacity: !freewordQuery.trim() ? 0.6 : 1,
+                    boxShadow: freewordQuery.trim() ? '0 4px 6px rgba(245, 158, 11, 0.3)' : 'none'
+                  }}
+                >
+                  ➕ 追加する
+                </button>
               </div>
             </div>
           </div>
@@ -1626,6 +1920,19 @@ export default function GourmetSearch() {
                   color: '#0369a1'
                 }}>
                   🎯 検索した気分: {getPathDisplayText()}
+                </div>
+              )}
+              {addedFreewords.length > 0 && (
+                <div style={{
+                  marginTop: '8px',
+                  padding: '12px 16px',
+                  background: '#fefce8',
+                  borderRadius: '8px',
+                  border: '1px solid #fde047',
+                  fontSize: '0.9rem',
+                  color: '#a16207'
+                }}>
+                  ✏️ 追加フリーワード: {addedFreewords.join('、')}
                 </div>
               )}
               {recommendationAnalysis && (
@@ -1852,10 +2159,10 @@ export default function GourmetSearch() {
               padding: '12px 20px',
               borderRadius: '28px',
               border: 'none',
-              background: 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)',
+              background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
               color: 'white',
               cursor: 'pointer',
-              boxShadow: '0 4px 12px rgba(59, 130, 246, 0.4), 0 2px 4px rgba(0,0,0,0.1)',
+              boxShadow: '0 4px 12px rgba(245, 158, 11, 0.4), 0 2px 4px rgba(0,0,0,0.1)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1867,11 +2174,11 @@ export default function GourmetSearch() {
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.transform = 'scale(1.05)'
-              e.currentTarget.style.boxShadow = '0 6px 16px rgba(59, 130, 246, 0.5), 0 4px 8px rgba(0,0,0,0.15)'
+              e.currentTarget.style.boxShadow = '0 6px 16px rgba(245, 158, 11, 0.5), 0 4px 8px rgba(0,0,0,0.15)'
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.transform = 'scale(1)'
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(59, 130, 246, 0.4), 0 2px 4px rgba(0,0,0,0.1)'
+              e.currentTarget.style.boxShadow = '0 4px 12px rgba(245, 158, 11, 0.4), 0 2px 4px rgba(0,0,0,0.1)'
             }}
           >
             <span style={{ fontSize: '1.1rem' }}>🗺️</span>
