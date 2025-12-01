@@ -197,6 +197,14 @@ interface VideoModalState {
   placeName: string
 }
 
+// 写真モーダル用の型
+interface PhotoModalState {
+  isOpen: boolean
+  photos: string[]
+  currentIndex: number
+  placeName: string
+}
+
 export default function GourmetSearch() {
   // 検索モード: 'current' = 現在地付近, 'address' = 住所入力
   const [searchMode, setSearchMode] = useState<'current' | 'address'>('current')
@@ -223,9 +231,10 @@ export default function GourmetSearch() {
   // 検索結果
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadingProgress, setLoadingProgress] = useState(0)
+  const [loadingStep, setLoadingStep] = useState('')
   const [recommendedPlaces, setRecommendedPlaces] = useState<RecommendedPlace[]>([])
   const [recommendationAnalysis, setRecommendationAnalysis] = useState<string>('')
-  const [recommendationCount, setRecommendationCount] = useState<number>(10)
   const [showMap, setShowMap] = useState(true)
   const [selectedPlaceIndex, setSelectedPlaceIndex] = useState<number | null>(null)
   const [showBackToMapButton, setShowBackToMapButton] = useState(false)
@@ -270,6 +279,45 @@ export default function GourmetSearch() {
     setVideoModal(prev => ({
       ...prev,
       currentIndex: prev.currentIndex < prev.videos.length - 1 ? prev.currentIndex + 1 : 0
+    }))
+  }
+
+  // 写真モーダル
+  const [photoModal, setPhotoModal] = useState<PhotoModalState>({
+    isOpen: false,
+    photos: [],
+    currentIndex: 0,
+    placeName: ''
+  })
+
+  // 写真モーダルを開く
+  const openPhotoModal = (photos: string[], placeName: string, initialIndex: number = 0) => {
+    setPhotoModal({
+      isOpen: true,
+      photos,
+      currentIndex: initialIndex,
+      placeName
+    })
+  }
+
+  // 写真モーダルを閉じる
+  const closePhotoModal = () => {
+    setPhotoModal(prev => ({ ...prev, isOpen: false }))
+  }
+
+  // 前の写真へ
+  const prevPhoto = () => {
+    setPhotoModal(prev => ({
+      ...prev,
+      currentIndex: prev.currentIndex > 0 ? prev.currentIndex - 1 : prev.photos.length - 1
+    }))
+  }
+
+  // 次の写真へ
+  const nextPhoto = () => {
+    setPhotoModal(prev => ({
+      ...prev,
+      currentIndex: prev.currentIndex < prev.photos.length - 1 ? prev.currentIndex + 1 : 0
     }))
   }
 
@@ -707,6 +755,14 @@ export default function GourmetSearch() {
     }
   }, [])
 
+  // 現在地にフォーカス
+  const focusCurrentLocation = useCallback(() => {
+    if (mapInstanceRef.current && lat && lng) {
+      mapInstanceRef.current.setView([parseFloat(lat), parseFloat(lng)], 15)
+      setSelectedPlaceIndex(null)
+    }
+  }, [lat, lng])
+
   // 地図セクションへスクロール
   const scrollToMap = useCallback(() => {
     if (mapSectionRef.current) {
@@ -878,6 +934,26 @@ export default function GourmetSearch() {
     setShowMoodSearch(false)
     setRecommendedPlaces([])
     setRecommendationAnalysis('')
+    setLoadingProgress(0)
+    setLoadingStep('検索を準備中...')
+
+    // プログレス更新用のインターバル
+    const progressSteps = [
+      { progress: 10, step: '検索条件を送信中...' },
+      { progress: 25, step: '周辺の店舗を検索中...' },
+      { progress: 40, step: 'AIが店舗を分析中...' },
+      { progress: 55, step: 'おすすめ店舗を選定中...' },
+      { progress: 70, step: '関連動画を検索中...' },
+      { progress: 85, step: '店舗画像を取得中...' },
+    ]
+    let stepIndex = 0
+    const progressInterval = setInterval(() => {
+      if (stepIndex < progressSteps.length) {
+        setLoadingProgress(progressSteps[stepIndex].progress)
+        setLoadingStep(progressSteps[stepIndex].step)
+        stepIndex++
+      }
+    }, 1500)
 
     try {
       // 現在地モードでも住所があれば送信（より精度の高い検索のため）
@@ -886,7 +962,7 @@ export default function GourmetSearch() {
         lat: lat ? parseFloat(lat) : 0,
         lng: lng ? parseFloat(lng) : 0,
         address: address || '',  // 両モードで住所があれば送信
-        count: recommendationCount
+        count: 10  // 固定10件
       }
 
       console.log('🔍 ワードパス検索API呼び出し:', requestBody)
@@ -899,12 +975,19 @@ export default function GourmetSearch() {
         body: JSON.stringify(requestBody)
       })
 
+      clearInterval(progressInterval)
+      setLoadingProgress(95)
+      setLoadingStep('結果を整理中...')
+
       if (!response.ok) {
         throw new Error('検索に失敗しました')
       }
 
       const data = await response.json()
       console.log('✅ 検索結果:', data)
+
+      setLoadingProgress(100)
+      setLoadingStep('完了!')
 
       if (data.recommendedPlaces && data.recommendedPlaces.length > 0) {
         setRecommendedPlaces(data.recommendedPlaces)
@@ -915,10 +998,13 @@ export default function GourmetSearch() {
         setError('条件に合う店舗が見つかりませんでした')
       }
     } catch (err) {
+      clearInterval(progressInterval)
       console.error('❌ 検索エラー:', err)
       setError(err instanceof Error ? err.message : '検索に失敗しました')
     } finally {
       setLoading(false)
+      setLoadingProgress(0)
+      setLoadingStep('')
     }
   }
 
@@ -1051,31 +1137,6 @@ export default function GourmetSearch() {
               </div>
             </div>
           )}
-
-          {/* おすすめ件数の設定 */}
-          <div style={{ marginBottom: '24px', padding: '16px', background: '#fef3c7', borderRadius: '8px', border: '1px solid #fde68a' }}>
-            <label htmlFor="recommendationCount" style={{ display: 'block', marginBottom: '8px', fontSize: '0.9rem', fontWeight: '600', color: '#92400e' }}>
-              📊 AIおすすめ店舗の件数
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <input
-                type="range"
-                id="recommendationCount"
-                min="3"
-                max="20"
-                step="1"
-                value={recommendationCount}
-                onChange={(e) => setRecommendationCount(Number(e.target.value))}
-                style={{ flex: 1 }}
-              />
-              <span style={{ fontSize: '1rem', fontWeight: 'bold', color: '#92400e', minWidth: '50px', textAlign: 'right' }}>
-                {recommendationCount}件
-              </span>
-            </div>
-            <div style={{ marginTop: '8px', fontSize: '0.75rem', color: '#78350f' }}>
-              3件〜10件の範囲で調整できます
-            </div>
-          </div>
 
           {/* 今の気分から探すボタン */}
           <div style={{ marginBottom: '24px', textAlign: 'center' }}>
@@ -1425,7 +1486,7 @@ export default function GourmetSearch() {
           </div>
         )}
 
-        {/* ローディング表示 */}
+        {/* ローディング表示（プログレスバー付き） */}
         {loading && (
           <div style={{
             display: 'flex',
@@ -1433,25 +1494,101 @@ export default function GourmetSearch() {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '60px 20px',
-            marginBottom: '24px'
+            marginBottom: '24px',
+            background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
+            borderRadius: '16px',
+            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)'
           }}>
+            {/* アイコンとタイトル */}
             <div style={{
-              width: '56px',
-              height: '56px',
-              border: '4px solid #e5e7eb',
-              borderTop: '4px solid #8b5cf6',
-              borderRadius: '50%',
-              animation: 'spin 1s linear infinite',
-              marginBottom: '20px'
-            }}></div>
-            <p style={{ color: '#FFFFE0', fontSize: '1rem', margin: 0 }}>
+              fontSize: '3rem',
+              marginBottom: '16px',
+              animation: 'pulse 2s ease-in-out infinite'
+            }}>
+              🍽️
+            </div>
+            <h3 style={{ color: '#e0e7ff', fontSize: '1.25rem', margin: '0 0 8px 0' }}>
               AIがおすすめ店舗を選定中...
-            </p>
+            </h3>
             {selectedPath.length > 0 && (
-              <p style={{ color: '#9ca3af', fontSize: '0.85rem', marginTop: '8px' }}>
-                「{getPathDisplayText()}」で検索中
+              <p style={{ color: '#a5b4fc', fontSize: '0.9rem', margin: '0 0 24px 0' }}>
+                🎯 「{getPathDisplayText()}」
               </p>
             )}
+
+            {/* プログレスバー */}
+            <div style={{
+              width: '100%',
+              maxWidth: '400px',
+              height: '12px',
+              background: 'rgba(255, 255, 255, 0.1)',
+              borderRadius: '6px',
+              overflow: 'hidden',
+              marginBottom: '16px'
+            }}>
+              <div style={{
+                width: `${loadingProgress}%`,
+                height: '100%',
+                background: 'linear-gradient(90deg, #8b5cf6 0%, #a78bfa 50%, #c4b5fd 100%)',
+                borderRadius: '6px',
+                transition: 'width 0.5s ease-out',
+                boxShadow: '0 0 10px rgba(139, 92, 246, 0.5)'
+              }}></div>
+            </div>
+
+            {/* プログレス数値 */}
+            <div style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              width: '100%',
+              maxWidth: '400px',
+              marginBottom: '20px'
+            }}>
+              <span style={{ color: '#a5b4fc', fontSize: '0.85rem' }}>
+                {loadingProgress}%
+              </span>
+            </div>
+
+            {/* 現在の処理ステップ */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              padding: '12px 20px',
+              background: 'rgba(255, 255, 255, 0.1)',
+              borderRadius: '8px',
+              backdropFilter: 'blur(4px)'
+            }}>
+              <div style={{
+                width: '20px',
+                height: '20px',
+                border: '3px solid transparent',
+                borderTop: '3px solid #a78bfa',
+                borderRadius: '50%',
+                animation: 'spin 1s linear infinite'
+              }}></div>
+              <span style={{ color: '#e0e7ff', fontSize: '0.95rem', fontWeight: '500' }}>
+                {loadingStep}
+              </span>
+            </div>
+
+            {/* 処理ステップの履歴（小さく表示） */}
+            <div style={{
+              marginTop: '24px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              fontSize: '0.75rem',
+              color: '#6366f1'
+            }}>
+              {loadingProgress >= 10 && <span>✓ 検索条件を送信</span>}
+              {loadingProgress >= 25 && <span>✓ 周辺の店舗を検索</span>}
+              {loadingProgress >= 40 && <span>✓ AIが店舗を分析</span>}
+              {loadingProgress >= 55 && <span>✓ おすすめ店舗を選定</span>}
+              {loadingProgress >= 70 && <span>✓ 関連動画を検索</span>}
+              {loadingProgress >= 85 && <span>✓ 店舗画像を取得</span>}
+              {loadingProgress >= 95 && <span>✓ 結果を整理</span>}
+            </div>
           </div>
         )}
 
@@ -1534,24 +1671,44 @@ export default function GourmetSearch() {
                 </h3>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   {showMap && (
-                    <button
-                      type="button"
-                      onClick={resetMapView}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '6px',
-                        border: '1px solid #3b82f6',
-                        background: '#eff6ff',
-                        color: '#1d4ed8',
-                        cursor: 'pointer',
-                        fontSize: '0.8rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                    >
-                      🔄 リセット
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={focusCurrentLocation}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          border: '1px solid #10b981',
+                          background: '#ecfdf5',
+                          color: '#059669',
+                          cursor: 'pointer',
+                          fontSize: '0.8rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        📍 現在地
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetMapView}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          border: '1px solid #3b82f6',
+                          background: '#eff6ff',
+                          color: '#1d4ed8',
+                          cursor: 'pointer',
+                          fontSize: '0.8rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        🔄 リセット
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -1670,10 +1827,12 @@ export default function GourmetSearch() {
                   
                   <GooglePlaceCard
                     place={item.place}
+                    apiKey={process.env.NEXT_PUBLIC_GOOGLE_PLACES_API_KEY}
                     centerLat={lat ? parseFloat(lat) : undefined}
                     centerLng={lng ? parseFloat(lng) : undefined}
                     videos={item.videos}
                     onVideoClick={openVideoModal}
+                    onPhotoClick={openPhotoModal}
                   />
                 </div>
               ))}
@@ -1918,6 +2077,201 @@ export default function GourmetSearch() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* 写真モーダル */}
+      {photoModal.isOpen && photoModal.photos.length > 0 && (
+        <div 
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.95)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '20px'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closePhotoModal()
+          }}
+        >
+          {/* 閉じるボタン */}
+          <button
+            type="button"
+            onClick={closePhotoModal}
+            style={{
+              position: 'absolute',
+              top: '20px',
+              right: '20px',
+              background: 'rgba(255,255,255,0.1)',
+              border: 'none',
+              color: 'white',
+              fontSize: '32px',
+              cursor: 'pointer',
+              width: '48px',
+              height: '48px',
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'background 0.2s'
+            }}
+          >
+            ×
+          </button>
+
+          {/* 店舗名 */}
+          <div style={{
+            color: 'white',
+            fontSize: '1.1rem',
+            fontWeight: 'bold',
+            marginBottom: '12px',
+            textAlign: 'center'
+          }}>
+            📷 {photoModal.placeName}
+          </div>
+
+          {/* 写真表示エリア */}
+          <div style={{
+            width: '100%',
+            maxWidth: '1000px',
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}>
+            <img
+              src={photoModal.photos[photoModal.currentIndex]}
+              alt={`${photoModal.placeName} - 写真 ${photoModal.currentIndex + 1}`}
+              style={{
+                maxWidth: '100%',
+                maxHeight: '70vh',
+                objectFit: 'contain',
+                borderRadius: '12px'
+              }}
+            />
+
+            {/* ナビゲーションボタン（複数写真の場合） */}
+            {photoModal.photos.length > 1 && (
+              <>
+                {/* 前へボタン */}
+                <button
+                  type="button"
+                  onClick={prevPhoto}
+                  style={{
+                    position: 'absolute',
+                    left: '-60px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'rgba(255,255,255,0.15)',
+                    border: 'none',
+                    color: 'white',
+                    fontSize: '24px',
+                    cursor: 'pointer',
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transition: 'background 0.2s'
+                  }}
+                >
+                  ◀
+                </button>
+                
+                {/* 次へボタン */}
+                <button
+                  type="button"
+                  onClick={nextPhoto}
+                  style={{
+                    position: 'absolute',
+                    right: '-60px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'rgba(255,255,255,0.15)',
+                    border: 'none',
+                    color: 'white',
+                    fontSize: '24px',
+                    cursor: 'pointer',
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transition: 'background 0.2s'
+                  }}
+                >
+                  ▶
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* ページインジケーター */}
+          {photoModal.photos.length > 1 && (
+            <div style={{
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              gap: '8px',
+              marginTop: '20px'
+            }}>
+              <span style={{ color: '#9ca3af', fontSize: '0.9rem' }}>
+                {photoModal.currentIndex + 1} / {photoModal.photos.length}
+              </span>
+            </div>
+          )}
+
+          {/* サムネイルリスト */}
+          {photoModal.photos.length > 1 && (
+            <div style={{
+              display: 'flex',
+              justifyContent: 'center',
+              gap: '8px',
+              marginTop: '16px',
+              maxWidth: '100%',
+              overflowX: 'auto',
+              padding: '8px'
+            }}>
+              {photoModal.photos.map((photo, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setPhotoModal(prev => ({ ...prev, currentIndex: idx }))}
+                  style={{
+                    width: '60px',
+                    height: '45px',
+                    padding: 0,
+                    border: idx === photoModal.currentIndex ? '2px solid #f59e0b' : '2px solid transparent',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    overflow: 'hidden',
+                    opacity: idx === photoModal.currentIndex ? 1 : 0.6,
+                    transition: 'all 0.2s',
+                    flexShrink: 0
+                  }}
+                >
+                  <img
+                    src={photo}
+                    alt=""
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover'
+                    }}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </>

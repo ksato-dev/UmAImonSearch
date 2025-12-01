@@ -243,9 +243,9 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// おすすめ件数の設定
-	maxRecommendations := 5
-	if req.Count >= 3 && req.Count <= 10 {
+	// おすすめ件数の設定（デフォルト10件、最大20件）
+	maxRecommendations := 10
+	if req.Count >= 3 && req.Count <= 20 {
 		maxRecommendations = req.Count
 	}
 
@@ -416,7 +416,7 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 				storeType = getTypeDisplayName(place.PrimaryType)
 			}
 			
-			videos, err := youtubeClient.SearchRestaurantVideos(place.DisplayName.Text, storeType, areaName, 3)
+			videos, err := youtubeClient.SearchRestaurantVideos(place.DisplayName.Text, storeType, areaName, 1)
 			if err != nil {
 				log.Printf("[YouTube検索] %s の動画検索エラー: %v", place.DisplayName.Text, err)
 				continue
@@ -428,6 +428,19 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		log.Println("[YouTube検索] YOUTUBE_API_KEYが設定されていません。動画検索をスキップします")
+	}
+
+	// 画像URLを生成して追加
+	placesAPIKey := os.Getenv("GOOGLE_PLACES_API_KEY")
+	if placesAPIKey != "" {
+		for i := range recommendedPlaces {
+			place := &recommendedPlaces[i].Place
+			for j := range place.Photos {
+				if place.Photos[j].Name != "" {
+					place.Photos[j].URL = fmt.Sprintf("https://places.googleapis.com/v1/%s/media?maxWidthPx=800&key=%s", place.Photos[j].Name, placesAPIKey)
+				}
+			}
+		}
 	}
 
 	json.NewEncoder(w).Encode(RecommendPlacesResponse{

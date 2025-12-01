@@ -48,6 +48,7 @@ type Photo struct {
 	WidthPx               int               `json:"widthPx"`
 	HeightPx              int               `json:"heightPx"`
 	AuthorAttributions    []Attribution     `json:"authorAttributions"`
+	URL                   string            `json:"url,omitempty"` // 生成された画像URL
 }
 
 // Attribution は著作者情報

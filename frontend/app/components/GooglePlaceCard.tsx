@@ -1,5 +1,7 @@
 'use client'
 
+import { useState, useEffect } from 'react'
+
 interface GooglePlace {
   id: string
   displayName: {
@@ -19,6 +21,7 @@ interface GooglePlace {
     name: string
     widthPx: number
     heightPx: number
+    url?: string  // バックエンドで生成された画像URL
   }>
   currentOpeningHours?: {
     openNow: boolean
@@ -40,13 +43,17 @@ interface YouTubeVideo {
 
 interface GooglePlaceCardProps {
   place: GooglePlace
+  apiKey?: string
   centerLat?: number
   centerLng?: number
   videos?: YouTubeVideo[]
   onVideoClick?: (videos: YouTubeVideo[], placeName: string) => void
+  onPhotoClick?: (photos: string[], placeName: string, initialIndex: number) => void
 }
 
-export default function GooglePlaceCard({ place, centerLat, centerLng, videos, onVideoClick }: GooglePlaceCardProps) {
+export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, videos, onVideoClick, onPhotoClick }: GooglePlaceCardProps) {
+  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0)
+
   const getPriceLevelText = (level?: string) => {
     switch (level) {
       case 'PRICE_LEVEL_INEXPENSIVE':
@@ -61,6 +68,15 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
         return '不明'
     }
   }
+
+  // 全ての写真URLを取得（バックエンドで生成されたURLを優先）
+  const photoUrls = place.photos?.map(photo => {
+    // バックエンドで生成されたURLがあればそれを使用
+    if (photo.url) return photo.url
+    // フォールバック: apiKeyがあれば自分で生成
+    if (apiKey) return `https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=800&key=${apiKey}`
+    return ''
+  }).filter(url => url !== '') || []
 
   // 距離を計算（Haversine formula）
   const calculateDistance = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
@@ -93,32 +109,127 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
     : null
 
   const hasVideos = videos && videos.length > 0 && onVideoClick
+  const hasPhotos = photoUrls.length > 0  // バックエンドでURL生成済みなのでapiKeyチェック不要
+  const hasMedia = hasVideos || hasPhotos
+
+  // 動画が0件なら自動的に画像モード、それ以外はデフォルト動画モード
+  const [mediaMode, setMediaMode] = useState<'video' | 'photo'>(hasVideos ? 'video' : 'photo')
+
+  // videos が変更されたときにモードを更新
+  useEffect(() => {
+    if (!hasVideos && hasPhotos) {
+      setMediaMode('photo')
+    } else if (hasVideos) {
+      setMediaMode('video')
+    }
+  }, [hasVideos, hasPhotos])
+
+  // 写真の前後ナビゲーション
+  const nextPhoto = () => {
+    setCurrentPhotoIndex((prev) => (prev + 1) % photoUrls.length)
+  }
+  const prevPhoto = () => {
+    setCurrentPhotoIndex((prev) => (prev - 1 + photoUrls.length) % photoUrls.length)
+  }
+
+  // 現在のメディアを表示すべきか
+  const showVideo = mediaMode === 'video' && hasVideos
+  const showPhoto = mediaMode === 'photo' && hasPhotos
 
   return (
-    <div className={`google-place-card ${hasVideos ? 'has-video' : ''}`}>
-      {/* 動画サムネイル（左側） */}
-      {hasVideos && (
-        <button
-          type="button"
-          onClick={() => onVideoClick(videos, place.displayName.text)}
-          className="video-thumbnail-btn"
-        >
-          <img
-            src={videos[0].thumbnailUrl}
-            alt=""
-            className="video-thumbnail-img"
-          />
-          {/* 再生アイコンオーバーレイ */}
-          <div className="video-play-overlay">
-            <div className="video-play-icon">
-              <span>▶</span>
+    <div className={`google-place-card ${hasMedia ? 'has-media' : ''}`}>
+      {/* メディアエリア（左側） */}
+      {hasMedia && (
+        <div className="media-area">
+          {/* 動画サムネイル */}
+          {showVideo && (
+            <button
+              type="button"
+              onClick={() => onVideoClick(videos!, place.displayName.text)}
+              className="media-thumbnail-btn"
+            >
+              <img
+                src={videos![0].thumbnailUrl}
+                alt=""
+                className="media-thumbnail-img"
+              />
+              <div className="media-play-overlay">
+                <div className="media-play-icon video">
+                  <span>▶</span>
+                </div>
+              </div>
+              <div className="media-count-badge">
+                🎬 {videos!.length > 1 ? `${videos!.length}本` : '動画'}
+              </div>
+            </button>
+          )}
+
+          {/* 写真表示 */}
+          {showPhoto && (
+            <div className="photo-gallery">
+              <button
+                type="button"
+                onClick={() => onPhotoClick?.(photoUrls, place.displayName.text, currentPhotoIndex)}
+                className="media-thumbnail-btn"
+              >
+                <img
+                  src={photoUrls[currentPhotoIndex]}
+                  alt=""
+                  className="media-thumbnail-img"
+                />
+                <div className="media-play-overlay photo">
+                  <div className="media-play-icon photo">
+                    <span>🔍</span>
+                  </div>
+                </div>
+                <div className="media-count-badge">
+                  📷 {currentPhotoIndex + 1} / {photoUrls.length}
+                </div>
+              </button>
+              {/* 写真ナビゲーション */}
+              {photoUrls.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); prevPhoto() }}
+                    className="photo-nav-btn prev"
+                    aria-label="前の写真"
+                  >
+                    ◀
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); nextPhoto() }}
+                    className="photo-nav-btn next"
+                    aria-label="次の写真"
+                  >
+                    ▶
+                  </button>
+                </>
+              )}
             </div>
-          </div>
-          {/* 動画数バッジ */}
-          <div className="video-count-badge">
-            🎬 {videos.length > 1 ? `${videos.length}本` : '動画'}
-          </div>
-        </button>
+          )}
+
+          {/* トグルボタン（メディアの下に配置） */}
+          {hasVideos && hasPhotos && (
+            <div className="media-toggle">
+              <button
+                type="button"
+                className={`toggle-btn ${mediaMode === 'video' ? 'active' : ''}`}
+                onClick={() => setMediaMode('video')}
+              >
+                🎬 動画
+              </button>
+              <button
+                type="button"
+                className={`toggle-btn ${mediaMode === 'photo' ? 'active' : ''}`}
+                onClick={() => setMediaMode('photo')}
+              >
+                📷 写真
+              </button>
+            </div>
+          )}
+        </div>
       )}
       
       <div className="shop-info">
@@ -235,9 +346,9 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
           border-left: 4px solid #4285f4;
         }
 
-        .google-place-card.has-video {
+        .google-place-card.has-media {
           display: grid;
-          grid-template-columns: 280px 1fr;
+          grid-template-columns: 300px 1fr;
           gap: 24px;
         }
 
@@ -246,9 +357,46 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
           box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
         }
 
-        .video-thumbnail-btn {
+        .media-area {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .media-toggle {
+          display: flex;
+          gap: 4px;
+          background: #f0f0f0;
+          padding: 4px;
+          border-radius: 8px;
+        }
+
+        .toggle-btn {
+          flex: 1;
+          padding: 8px 12px;
+          border: none;
+          background: transparent;
+          border-radius: 6px;
+          cursor: pointer;
+          font-size: 0.85rem;
+          font-weight: 600;
+          color: #666;
+          transition: all 0.2s;
+        }
+
+        .toggle-btn:hover {
+          background: rgba(255,255,255,0.5);
+        }
+
+        .toggle-btn.active {
+          background: white;
+          color: #333;
+          box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .media-thumbnail-btn {
           width: 100%;
-          height: 220px;
+          height: 200px;
           padding: 0;
           border: none;
           background: none;
@@ -258,22 +406,22 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
           overflow: hidden;
         }
 
-        .video-thumbnail-btn:hover .video-play-overlay {
+        .media-thumbnail-btn:hover .media-play-overlay {
           background: rgba(0,0,0,0.5);
         }
 
-        .video-thumbnail-btn:hover .video-play-icon {
+        .media-thumbnail-btn:hover .media-play-icon {
           transform: scale(1.1);
         }
 
-        .video-thumbnail-img {
+        .media-thumbnail-img {
           width: 100%;
           height: 100%;
           object-fit: cover;
           border-radius: 10px;
         }
 
-        .video-play-overlay {
+        .media-play-overlay {
           position: absolute;
           top: 0;
           left: 0;
@@ -287,9 +435,13 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
           transition: background 0.2s;
         }
 
-        .video-play-icon {
-          width: 60px;
-          height: 60px;
+        .media-play-overlay.photo {
+          background: rgba(0,0,0,0.2);
+        }
+
+        .media-play-icon {
+          width: 56px;
+          height: 56px;
           background: rgba(255,0,0,0.9);
           border-radius: 50%;
           display: flex;
@@ -299,13 +451,23 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
           transition: transform 0.2s;
         }
 
-        .video-play-icon span {
+        .media-play-icon.video span {
           color: white;
-          font-size: 24px;
+          font-size: 22px;
           margin-left: 4px;
         }
 
-        .video-count-badge {
+        .media-play-icon.photo {
+          background: rgba(255,255,255,0.9);
+          width: 50px;
+          height: 50px;
+        }
+
+        .media-play-icon.photo span {
+          font-size: 24px;
+        }
+
+        .media-count-badge {
           position: absolute;
           bottom: 10px;
           left: 10px;
@@ -317,17 +479,54 @@ export default function GooglePlaceCard({ place, centerLat, centerLng, videos, o
           border-radius: 6px;
         }
 
+        .photo-gallery {
+          position: relative;
+          width: 100%;
+        }
+
+        .photo-nav-btn {
+          position: absolute;
+          top: 50%;
+          transform: translateY(-50%);
+          width: 36px;
+          height: 36px;
+          border: none;
+          background: rgba(255,255,255,0.9);
+          color: #333;
+          border-radius: 50%;
+          cursor: pointer;
+          font-size: 14px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+          transition: all 0.2s;
+          z-index: 10;
+        }
+
+        .photo-nav-btn:hover {
+          background: white;
+          transform: translateY(-50%) scale(1.1);
+        }
+
+        .photo-nav-btn.prev {
+          left: 8px;
+        }
+
+        .photo-nav-btn.next {
+          right: 8px;
+        }
+
         @media (max-width: 768px) {
-          .google-place-card.has-video {
+          .google-place-card.has-media {
             grid-template-columns: 1fr;
           }
 
-          .video-thumbnail-btn {
-            height: 200px;
+          .media-thumbnail-btn {
+            height: 180px;
           }
         }
       `}</style>
     </div>
   )
 }
-

@@ -3,8 +3,11 @@ package youtube
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -85,7 +88,9 @@ func (c *Client) SearchVideos(query string, maxResults int) ([]Video, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("YouTube API returned status %d", resp.StatusCode)
+		// エラーレスポンスの詳細を取得
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("YouTube API returned status %d: %s", resp.StatusCode, string(body))
 	}
 
 	var searchResp SearchResponse
@@ -112,6 +117,82 @@ func (c *Client) SearchVideos(query string, maxResults int) ([]Video, error) {
 	return videos, nil
 }
 
+// extractStoreKeywords は店舗名から検索用のキーワードを抽出
+func extractStoreKeywords(storeName string) []string {
+	keywords := []string{}
+	
+	// 元の店舗名を追加
+	keywords = append(keywords, storeName)
+	
+	// 店舗名から支店名などを除去したものを抽出
+	// 例: "焼肉 叙々苑 新宿店" → "叙々苑"
+	// 例: "ラーメン豚山 大宮店" → "ラーメン豚山", "豚山"
+	patterns := []string{
+		`(.+?)[\s　]+(店|本店|支店|新宿店|渋谷店|.+店)$`,  // 〇〇 △△店
+		`(.+?)(店|本店|支店)$`,                           // 〇〇店
+	}
+	
+	for _, pattern := range patterns {
+		re := regexp.MustCompile(pattern)
+		if matches := re.FindStringSubmatch(storeName); len(matches) > 1 {
+			cleaned := strings.TrimSpace(matches[1])
+			if cleaned != "" && cleaned != storeName {
+				keywords = append(keywords, cleaned)
+			}
+		}
+	}
+	
+	// スペースで分割して主要な単語を抽出
+	parts := strings.FieldsFunc(storeName, func(r rune) bool {
+		return r == ' ' || r == '　' || r == '・' || r == '/'
+	})
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		// 2文字以上で、一般的な接尾辞でないものを追加
+		if len([]rune(part)) >= 2 && !isCommonSuffix(part) {
+			if part != storeName {
+				keywords = append(keywords, part)
+			}
+		}
+	}
+	
+	return keywords
+}
+
+// isCommonSuffix は一般的な店舗接尾辞かどうかをチェック
+func isCommonSuffix(s string) bool {
+	suffixes := []string{"店", "本店", "支店", "新店", "駅前店", "東口店", "西口店", "南口店", "北口店"}
+	for _, suffix := range suffixes {
+		if s == suffix {
+			return true
+		}
+	}
+	return false
+}
+
+// isVideoRelevant は動画が店舗に関連しているかをチェック
+func isVideoRelevant(video Video, storeName string, keywords []string) bool {
+	// タイトルと説明文を結合して検索対象とする
+	searchText := strings.ToLower(video.Title + " " + video.Description)
+	storeNameLower := strings.ToLower(storeName)
+	
+	// 完全な店舗名が含まれていれば関連あり
+	if strings.Contains(searchText, storeNameLower) {
+		return true
+	}
+	
+	// キーワードのいずれかが含まれていれば関連あり
+	for _, keyword := range keywords {
+		keywordLower := strings.ToLower(keyword)
+		// 3文字以上のキーワードのみチェック（短すぎると誤マッチが多い）
+		if len([]rune(keyword)) >= 3 && strings.Contains(searchText, keywordLower) {
+			return true
+		}
+	}
+	
+	return false
+}
+
 // SearchRestaurantVideos は店舗に関連する動画を複数検索
 func (c *Client) SearchRestaurantVideos(storeName string, storeType string, area string, maxResults int) ([]Video, error) {
 	if maxResults <= 0 {
@@ -120,6 +201,9 @@ func (c *Client) SearchRestaurantVideos(storeName string, storeType string, area
 	if maxResults > 5 {
 		maxResults = 5
 	}
+
+	// 店舗名からキーワードを抽出
+	keywords := extractStoreKeywords(storeName)
 
 	// 検索クエリを構築
 	query := storeName
@@ -131,19 +215,43 @@ func (c *Client) SearchRestaurantVideos(storeName string, storeType string, area
 	}
 	query += " グルメ"
 
-	videos, err := c.SearchVideos(query, maxResults)
+	// より多くの結果を取得してフィルタリング
+	searchCount := maxResults * 3 // フィルタリング後に十分な数が残るように多めに取得
+	if searchCount > 10 {
+		searchCount = 10
+	}
+
+	videos, err := c.SearchVideos(query, searchCount)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(videos) == 0 {
-		// 店舗名だけで再検索
-		videos, err = c.SearchVideos(storeName+" 飲食店", maxResults)
+	// 関連性のある動画のみをフィルタリング
+	filteredVideos := filterRelevantVideos(videos, storeName, keywords, maxResults)
+
+	// フィルタリング後に結果が少ない場合、店舗名だけで再検索
+	if len(filteredVideos) == 0 {
+		videos, err = c.SearchVideos(storeName+" 飲食店", searchCount)
 		if err != nil {
 			return nil, err
 		}
+		filteredVideos = filterRelevantVideos(videos, storeName, keywords, maxResults)
 	}
 
-	return videos, nil
+	return filteredVideos, nil
+}
+
+// filterRelevantVideos は関連性のある動画をフィルタリング
+func filterRelevantVideos(videos []Video, storeName string, keywords []string, maxResults int) []Video {
+	filtered := make([]Video, 0)
+	for _, video := range videos {
+		if isVideoRelevant(video, storeName, keywords) {
+			filtered = append(filtered, video)
+			if len(filtered) >= maxResults {
+				break
+			}
+		}
+	}
+	return filtered
 }
 
