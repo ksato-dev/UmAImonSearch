@@ -19,6 +19,14 @@
 2. 「Get API key」をクリック
 3. APIキーを作成してコピー
 
+### YouTube Data API キー（オプション - 動画機能用）
+
+1. [Google Cloud Console](https://console.cloud.google.com/)にアクセス
+2. 「APIとサービス」→「ライブラリ」に移動
+3. **YouTube Data API v3** を検索して有効化
+4. 「APIとサービス」→「認証情報」→「認証情報を作成」→「APIキー」
+5. APIキーをコピー（Places APIと同じキーでも可）
+
 ## ステップ 2: 環境変数の設定
 
 ```bash
@@ -34,6 +42,9 @@ GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
 
 # オプション（AI機能用 - 設定するとAIおすすめ機能が有効になります）
 GEMINI_API_KEY=your_gemini_api_key_here
+
+# オプション（動画機能用 - 設定すると店舗の関連動画が表示されます）
+YOUTUBE_API_KEY=your_youtube_api_key_here
 ```
 
 ### Windows (PowerShell) の場合
@@ -52,6 +63,7 @@ cd backend
 cat > .env << 'EOF'
 GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
 GEMINI_API_KEY=your_gemini_api_key_here
+YOUTUBE_API_KEY=your_youtube_api_key_here
 EOF
 # 実際のAPIキーに置き換えてください
 ```
@@ -96,6 +108,10 @@ umamonearch-frontend  | - Local:        http://localhost:3000
 3. **検索実行**
    - 「🔍 この気分で検索」ボタンをクリック
    - AIがあなたの気分にぴったりのお店をおすすめします
+
+4. **動画を見る**（YouTube APIキー設定時）
+   - 店舗カードの動画サムネイルをクリック
+   - 全画面モーダルで関連動画を視聴できます
 
 ### ツリーエディタを使う
 
@@ -152,6 +168,14 @@ cat backend/.env    # Mac/Linux
 ```
 
 これは警告であり、エラーではありません。Gemini APIキーを設定すると、AIおすすめ機能が有効になります。設定しない場合は、検索結果がそのまま表示されます。
+
+### 動画が表示されない
+
+```
+[YouTube検索] YOUTUBE_API_KEYが設定されていません。動画検索をスキップします
+```
+
+これは警告であり、エラーではありません。YouTube Data APIキーを設定すると、店舗の関連動画が表示されます。
 
 ### コンテナが起動しない
 

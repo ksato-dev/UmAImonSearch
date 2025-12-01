@@ -1,6 +1,6 @@
 # うまいもんサーチ - バックエンド (Go)
 
-Google Places API と Gemini API を統合した飲食店検索サーバーです。
+Google Places API、Gemini API、YouTube Data API を統合した飲食店検索サーバーです。
 
 ## 機能
 
@@ -8,6 +8,7 @@ Google Places API と Gemini API を統合した飲食店検索サーバーで�
 - 🌳 **ワードツリー検索**: 気分を表すワードパスで店舗を検索
 - 🤖 **AIおすすめ生成**: Gemini APIで気分に合った店舗を厳選
 - 📍 **位置情報**: ジオコーディング・逆ジオコーディング
+- 🎬 **関連動画検索**: YouTube Data APIで店舗に関連する動画を検索
 
 ### Google Places 機能
 - テキスト検索（Text Search）
@@ -19,6 +20,11 @@ Google Places API と Gemini API を統合した飲食店検索サーバーで�
 - AIによるおすすめ店舗の選定と理由生成
 - Vertex AI エンベディングによるフィルタリング
 
+### YouTube機能（オプション）
+- 店舗名・ジャンル・エリアに基づく動画検索
+- ショート動画優先検索
+- 複数動画の取得（最大3本/店舗）
+
 ## セットアップ
 
 ### 1. APIキーの取得
@@ -28,6 +34,9 @@ Google Places API と Gemini API を統合した飲食店検索サーバーで�
 
 #### Gemini API（オプション）
 [Google AI Studio](https://aistudio.google.com/) でAPIキーを取得してください。
+
+#### YouTube Data API（オプション）
+[Google Cloud Console](https://console.cloud.google.com/) で YouTube Data API v3 を有効化し、APIキーを取得してください。
 
 ### 2. 環境変数の設定
 
@@ -39,6 +48,9 @@ GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
 
 # オプション（AI機能用）
 GEMINI_API_KEY=your_gemini_api_key_here
+
+# オプション（動画機能用）
+YOUTUBE_API_KEY=your_youtube_api_key_here
 
 # または Vertex AI を使用する場合
 # VERTEX_AI_PROJECT_ID=your_gcp_project_id
@@ -67,10 +79,6 @@ go run .
 
 サーバーは `http://localhost:8080` で起動します。
 
-```
-🍽️ うまいもんサーチ サーバー起動: http://localhost:8080
-```
-
 ## APIエンドポイント
 
 ### ヘルスチェック
@@ -79,30 +87,10 @@ go run .
 GET /api/health
 ```
 
-**レスポンス:**
-```json
-{
-  "message": "OK"
-}
-```
-
 ### ワードツリー取得
 
 ```
 GET /api/gourmet/mood-tree
-```
-
-**レスポンス:**
-```json
-{
-  "name": "今の気分は？",
-  "children": [
-    {
-      "name": "がっつり食べたい",
-      "children": [...]
-    }
-  ]
-}
 ```
 
 ### ワードパス検索
@@ -121,15 +109,6 @@ POST /api/gourmet/search-by-mood-path
 }
 ```
 
-または住所を指定：
-```json
-{
-  "moodPath": ["さっぱり", "麺", "うどん"],
-  "address": "東京都渋谷区",
-  "count": 5
-}
-```
-
 **レスポンス:**
 ```json
 {
@@ -139,11 +118,16 @@ POST /api/gourmet/search-by-mood-path
         "id": "ChIJ...",
         "displayName": { "text": "店名" },
         "formattedAddress": "住所",
-        "rating": 4.5,
-        "userRatingCount": 100,
-        "photos": [...]
+        "rating": 4.5
       },
-      "reason": "おすすめ理由"
+      "reason": "おすすめ理由",
+      "videos": [
+        {
+          "videoId": "xxx",
+          "title": "動画タイトル",
+          "thumbnailUrl": "https://i.ytimg.com/..."
+        }
+      ]
     }
   ],
   "analysis": "全体の分析"
@@ -173,100 +157,54 @@ PUT /api/tree/update   # ツリーデータ更新
 
 ```
 backend/
-├── cmd/
-│   └── server/
-│       ├── main.go              # サーバーエントリーポイント
-│       ├── gourmet_handlers.go  # グルメ検索ハンドラー
-│       ├── google_handlers.go   # Google Places ハンドラー
-│       └── tree_handlers.go     # ツリーエディタハンドラー
-├── google/
-│   ├── client.go                # Google Places API クライアント
-│   ├── geocoding.go             # ジオコーディング機能
-│   └── types.go                 # データ型定義
-├── vertexai/
-│   ├── embedding.go             # Vertex AI エンベディング
-│   └── gemini.go                # Gemini API クライアント
-├── resources/
-│   └── tree.json                # ワードツリーデータ
-├── vendor/                      # 依存パッケージ
+├── cmd/server/
+│   ├── main.go              # サーバーエントリーポイント
+│   ├── gourmet_handlers.go  # グルメ検索ハンドラー
+│   ├── google_handlers.go   # Google Places ハンドラー
+│   └── tree_handlers.go     # ツリーエディタハンドラー
+├── google/                  # Google Places API クライアント
+├── youtube/                 # YouTube Data API クライアント
+├── vertexai/                # Gemini API クライアント
+├── resources/tree.json      # ワードツリーデータ
+├── vendor/                  # 依存パッケージ
 ├── go.mod
 ├── go.sum
 ├── Dockerfile
-├── .env                         # 環境変数（要作成）
-├── README.md                    # このファイル
-└── VERTEX_AI_SETUP.md           # Vertex AI 設定ガイド
+├── .env                     # 環境変数（要作成）
+└── README.md
 ```
 
-## ワードツリーのカスタマイズ
-
-`resources/tree.json` を編集することで、ワードツリーをカスタマイズできます。
-
-```json
-{
-  "name": "今の気分は？",
-  "children": [
-    {
-      "name": "がっつり食べたい",
-      "children": [
-        {
-          "name": "肉",
-          "children": [
-            { "name": "焼肉" },
-            { "name": "ステーキ" }
-          ]
-        }
-      ]
-    }
-  ]
-}
-```
-
-または、フロントエンドのツリーエディタ（http://localhost:3000/tree-editor）を使用できます。
-
-## AI機能について
+## 機能の動作
 
 ### Gemini APIが設定されている場合
-
-1. ワードパスが検索クエリに最適化されます
-2. 検索結果からAIがおすすめ店舗を選定
-3. 各店舗におすすめ理由が追加されます
+- ワードパスが検索クエリに最適化されます
+- 検索結果からAIがおすすめ店舗を選定
+- 各店舗におすすめ理由が追加されます
 
 ### Gemini APIが設定されていない場合
+- ワードパスはルールベースで検索クエリに変換
+- 検索結果がそのまま返されます
 
-1. ワードパスはルールベースで検索クエリに変換
-2. 検索結果がそのまま返されます
-3. おすすめ理由は「AI分析が利用できませんでした」となります
+### YouTube APIが設定されている場合
+- おすすめ店舗ごとにYouTube動画を検索
+- 各店舗に最大3本の関連動画が追加されます
+
+### YouTube APIが設定されていない場合
+- 動画検索はスキップされます
 
 ## トラブルシューティング
-
-### Google Places APIエラー
-
-```
-エラー: GOOGLE_PLACES_API_KEY が設定されていません
-```
-
-→ `.env`ファイルにGOOGLE_PLACES_API_KEYが設定されているか確認
-
-### Gemini APIエラー
-
-```
-⚠️ GEMINI_API_KEYが設定されていません。検索結果をそのまま返します
-```
-
-→ これは警告であり、エラーではありません。AI機能なしで動作します。
 
 ### ビルドエラー
 
 ```bash
-# 依存関係を再インストール
 go mod tidy
-go mod download
+go mod vendor
 ```
 
 ## 注意事項
 
-- Google Places APIの利用には[Google Cloud利用規約](https://cloud.google.com/terms)への同意が必要です
-- Gemini APIの利用には追加で料金が発生する場合があります
+- Google Places API / Gemini API / YouTube Data APIの利用には[Google Cloud利用規約](https://cloud.google.com/terms)への同意が必要です
+- 各APIの利用には料金が発生する場合があります
 - APIのレート制限に注意してください
 - `.env`ファイルは`.gitignore`に含まれており、Gitで管理されません
 

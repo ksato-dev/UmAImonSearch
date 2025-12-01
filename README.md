@@ -12,9 +12,14 @@
 │   Port: 3000    │         │   Port: 8080    │         │                  │
 │                 │         │        │        │         └──────────────────┘
 │                 │         │        │        │
-│                 │         │        ▼        │         ┌──────────────────┐
-│                 │         │   Gemini API    │ ─HTTP─> │  Google AI       │
-│                 │         │   (オプション)   │         │  (おすすめ生成)   │
+│                 │         │        ├────────┼───────> ┌──────────────────┐
+│                 │         │        │        │         │  Gemini API      │
+│                 │         │        │        │         │  (AIおすすめ)     │
+│                 │         │        │        │         └──────────────────┘
+│                 │         │        │        │
+│                 │         │        └────────┼───────> ┌──────────────────┐
+│                 │         │                 │         │  YouTube Data    │
+│                 │         │                 │         │  API (動画検索)   │
 │                 │         │                 │         │                  │
 └─────────────────┘         └─────────────────┘         └──────────────────┘
 ```
@@ -26,11 +31,12 @@
 - 🤖 **AIおすすめ**: Gemini APIが気分に合った店舗を厳選しておすすめ
 - 📍 **位置情報**: 現在地または住所入力で周辺の店舗を検索
 - 🗺️ **地図表示**: 検索結果を地図上にマーカーで表示
+- 🎬 **関連動画**: YouTube Data APIで店舗に関連する動画を検索・表示
 
 ### サブ機能
 - 🛠️ **ツリーエディタ**: ワードツリーをカスタマイズ可能
 - ⭐ **評価・レビュー**: Google Placesの評価情報を表示
-- 📷 **店舗写真**: 各店舗の写真を表示
+- 📱 **レスポンシブ対応**: PC・タブレット・スマホに対応
 
 ## 🚀 クイックスタート
 
@@ -39,6 +45,7 @@
 - Docker & Docker Compose
 - Google Places API キー（[Google Cloud Console](https://console.cloud.google.com/)から取得）
 - Gemini API キー（オプション - AI機能用）
+- YouTube Data API キー（オプション - 動画機能用）
 
 ### 1. 環境変数の設定
 
@@ -55,6 +62,9 @@ GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
 
 # オプション（AI機能用）
 GEMINI_API_KEY=your_gemini_api_key_here
+
+# オプション（動画機能用）
+YOUTUBE_API_KEY=your_youtube_api_key_here
 
 # または Vertex AI を使用する場合
 # VERTEX_AI_PROJECT_ID=your_gcp_project_id
@@ -97,6 +107,8 @@ hack1_sato/
 │   │   ├── client.go
 │   │   ├── geocoding.go
 │   │   └── types.go
+│   ├── youtube/               # YouTube Data API クライアント
+│   │   └── client.go
 │   ├── vertexai/             # AI機能
 │   │   ├── embedding.go       # エンベディング
 │   │   └── gemini.go          # Gemini API
@@ -116,7 +128,7 @@ hack1_sato/
         ├── tree-editor/
         │   └── page.tsx       # ツリーエディタ
         └── components/
-            └── GooglePlaceCard.tsx
+            └── GooglePlaceCard.tsx  # 店舗カード（動画表示付き）
 ```
 
 ## 🔌 API エンドポイント
@@ -129,15 +141,12 @@ hack1_sato/
 
 **レスポンス例:**
 ```json
-{
-  "name": "今の気分は？",
-  "children": [
-    {
-      "name": "がっつり食べたい",
-      "children": [...]
-    }
-  ]
-}
+[
+  {
+    "name": "がっつり食べたい",
+    "children": [...]
+  }
+]
 ```
 
 ### `POST /api/gourmet/search-by-mood-path`
@@ -163,7 +172,15 @@ hack1_sato/
         "formattedAddress": "東京都...",
         "rating": 4.5
       },
-      "reason": "肉好きにおすすめの本格焼肉店です"
+      "reason": "肉好きにおすすめの本格焼肉店です",
+      "videos": [
+        {
+          "videoId": "xxx",
+          "title": "動画タイトル",
+          "thumbnailUrl": "https://...",
+          "channelTitle": "チャンネル名"
+        }
+      ]
     }
   ],
   "analysis": "焼肉のお店を厳選しました"
@@ -238,6 +255,10 @@ cat backend/.env    # Mac/Linux
 
 Gemini APIキーが設定されていない場合、AI分析機能はスキップされ、検索結果がそのまま表示されます。
 
+### 動画が表示されない
+
+YouTube Data APIキーが設定されていない場合、動画機能はスキップされます。
+
 ### ポートが既に使用されている
 
 ```bash
@@ -250,6 +271,7 @@ netstat -ano | findstr :8080
 
 - [Google Places API ドキュメント](https://developers.google.com/maps/documentation/places/web-service?hl=ja)
 - [Gemini API ドキュメント](https://ai.google.dev/docs?hl=ja)
+- [YouTube Data API ドキュメント](https://developers.google.com/youtube/v3?hl=ja)
 - [Next.js ドキュメント](https://nextjs.org/docs)
 - [Go公式ドキュメント](https://golang.org/doc/)
 
@@ -259,6 +281,6 @@ netstat -ano | findstr :8080
 
 ## ⚠️ 注意事項
 
-- Google Places API / Gemini APIの利用には[Google Cloud利用規約](https://cloud.google.com/terms)への同意が必要です
+- Google Places API / Gemini API / YouTube Data APIの利用には[Google Cloud利用規約](https://cloud.google.com/terms)への同意が必要です
 - APIのレート制限と料金に注意してください
 - `.env`ファイルと`credentials/`フォルダは`.gitignore`に含まれており、Gitで管理されません
