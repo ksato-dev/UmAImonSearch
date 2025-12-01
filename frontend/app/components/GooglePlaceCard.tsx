@@ -30,19 +30,23 @@ interface GooglePlace {
   googleMapsUri?: string
 }
 
-interface GooglePlaceCardProps {
-  place: GooglePlace
-  apiKey?: string
-  centerLat?: number
-  centerLng?: number
+interface YouTubeVideo {
+  videoId: string
+  title: string
+  description: string
+  thumbnailUrl: string
+  channelTitle: string
 }
 
-export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng }: GooglePlaceCardProps) {
-  const getPhotoUrl = (photoName: string, maxWidth = 400) => {
-    if (!apiKey) return '/placeholder.jpg'
-    return `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=${maxWidth}&key=${apiKey}`
-  }
+interface GooglePlaceCardProps {
+  place: GooglePlace
+  centerLat?: number
+  centerLng?: number
+  videos?: YouTubeVideo[]
+  onVideoClick?: (videos: YouTubeVideo[], placeName: string) => void
+}
 
+export default function GooglePlaceCard({ place, centerLat, centerLng, videos, onVideoClick }: GooglePlaceCardProps) {
   const getPriceLevelText = (level?: string) => {
     switch (level) {
       case 'PRICE_LEVEL_INEXPENSIVE':
@@ -88,21 +92,34 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng }:
     ? calculateDistance(centerLat, centerLng, place.location.latitude, place.location.longitude)
     : null
 
+  const hasVideos = videos && videos.length > 0 && onVideoClick
+
   return (
-    <div className="google-place-card">
-      <div className="place-image-container">
-        {place.photos && place.photos.length > 0 ? (
+    <div className={`google-place-card ${hasVideos ? 'has-video' : ''}`}>
+      {/* 動画サムネイル（左側） */}
+      {hasVideos && (
+        <button
+          type="button"
+          onClick={() => onVideoClick(videos, place.displayName.text)}
+          className="video-thumbnail-btn"
+        >
           <img
-            src={getPhotoUrl(place.photos[0].name)}
-            alt={place.displayName.text}
-            className="shop-image"
+            src={videos[0].thumbnailUrl}
+            alt=""
+            className="video-thumbnail-img"
           />
-        ) : (
-          <div className="shop-image" style={{ background: '#f0f0f0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <span>📷 No Image</span>
+          {/* 再生アイコンオーバーレイ */}
+          <div className="video-play-overlay">
+            <div className="video-play-icon">
+              <span>▶</span>
+            </div>
           </div>
-        )}
-      </div>
+          {/* 動画数バッジ */}
+          <div className="video-count-badge">
+            🎬 {videos.length > 1 ? `${videos.length}本` : '動画'}
+          </div>
+        </button>
+      )}
       
       <div className="shop-info">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
@@ -212,13 +229,16 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng }:
         .google-place-card {
           background: white;
           border-radius: 12px;
-          padding: 24px;
+          padding: 20px;
           box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
           transition: all 0.3s;
-          display: grid;
-          grid-template-columns: 200px 1fr;
-          gap: 20px;
           border-left: 4px solid #4285f4;
+        }
+
+        .google-place-card.has-video {
+          display: grid;
+          grid-template-columns: 280px 1fr;
+          gap: 24px;
         }
 
         .google-place-card:hover {
@@ -226,17 +246,84 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng }:
           box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
         }
 
-        .place-image-container {
-          width: 200px;
+        .video-thumbnail-btn {
+          width: 100%;
+          height: 220px;
+          padding: 0;
+          border: none;
+          background: none;
+          cursor: pointer;
+          position: relative;
+          border-radius: 10px;
+          overflow: hidden;
+        }
+
+        .video-thumbnail-btn:hover .video-play-overlay {
+          background: rgba(0,0,0,0.5);
+        }
+
+        .video-thumbnail-btn:hover .video-play-icon {
+          transform: scale(1.1);
+        }
+
+        .video-thumbnail-img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          border-radius: 10px;
+        }
+
+        .video-play-overlay {
+          position: absolute;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(0,0,0,0.3);
+          border-radius: 10px;
+          transition: background 0.2s;
+        }
+
+        .video-play-icon {
+          width: 60px;
+          height: 60px;
+          background: rgba(255,0,0,0.9);
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+          transition: transform 0.2s;
+        }
+
+        .video-play-icon span {
+          color: white;
+          font-size: 24px;
+          margin-left: 4px;
+        }
+
+        .video-count-badge {
+          position: absolute;
+          bottom: 10px;
+          left: 10px;
+          background: rgba(0,0,0,0.85);
+          color: white;
+          font-size: 13px;
+          font-weight: bold;
+          padding: 6px 12px;
+          border-radius: 6px;
         }
 
         @media (max-width: 768px) {
-          .google-place-card {
+          .google-place-card.has-video {
             grid-template-columns: 1fr;
           }
-          
-          .place-image-container {
-            width: 100%;
+
+          .video-thumbnail-btn {
+            height: 200px;
           }
         }
       `}</style>

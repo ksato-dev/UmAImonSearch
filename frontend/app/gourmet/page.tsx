@@ -175,9 +175,26 @@ interface GooglePlace {
   googleMapsUri: string
 }
 
+interface YouTubeVideo {
+  videoId: string
+  title: string
+  description: string
+  thumbnailUrl: string
+  channelTitle: string
+}
+
 interface RecommendedPlace {
   place: GooglePlace
   reason: string
+  videos?: YouTubeVideo[]
+}
+
+// 動画モーダル用の型
+interface VideoModalState {
+  isOpen: boolean
+  videos: YouTubeVideo[]
+  currentIndex: number
+  placeName: string
 }
 
 export default function GourmetSearch() {
@@ -216,6 +233,45 @@ export default function GourmetSearch() {
   const mapSectionRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<L.Map | null>(null)
   const mapBoundsRef = useRef<L.LatLngBounds | null>(null)
+  
+  // 動画モーダル
+  const [videoModal, setVideoModal] = useState<VideoModalState>({
+    isOpen: false,
+    videos: [],
+    currentIndex: 0,
+    placeName: ''
+  })
+
+  // 動画モーダルを開く
+  const openVideoModal = (videos: YouTubeVideo[], placeName: string) => {
+    setVideoModal({
+      isOpen: true,
+      videos,
+      currentIndex: 0,
+      placeName
+    })
+  }
+
+  // 動画モーダルを閉じる
+  const closeVideoModal = () => {
+    setVideoModal(prev => ({ ...prev, isOpen: false }))
+  }
+
+  // 前の動画へ
+  const prevVideo = () => {
+    setVideoModal(prev => ({
+      ...prev,
+      currentIndex: prev.currentIndex > 0 ? prev.currentIndex - 1 : prev.videos.length - 1
+    }))
+  }
+
+  // 次の動画へ
+  const nextVideo = () => {
+    setVideoModal(prev => ({
+      ...prev,
+      currentIndex: prev.currentIndex < prev.videos.length - 1 ? prev.currentIndex + 1 : 0
+    }))
+  }
 
   // 擬似乱数生成器
   const seededRandom = useCallback((seed: number) => {
@@ -540,6 +596,28 @@ export default function GourmetSearch() {
             })
 
             let closeTimeout: ReturnType<typeof setTimeout> | null = null
+            let isMouseOverMarker = false
+            let isMouseOverBtnArea = false
+            
+            const scheduleClose = (delay: number) => {
+              // 既存のタイムアウトをクリア
+              if (closeTimeout) {
+                clearTimeout(closeTimeout)
+              }
+              closeTimeout = setTimeout(() => {
+                // マーカーにもボタン付近にもいなければ閉じる
+                if (!isMouseOverMarker && !isMouseOverBtnArea) {
+                  marker.closePopup()
+                }
+              }, delay)
+            }
+            
+            const cancelClose = () => {
+              if (closeTimeout) {
+                clearTimeout(closeTimeout)
+                closeTimeout = null
+              }
+            }
             
             const marker = L.marker(latlng, { icon: markerIcon })
               .addTo(map)
@@ -548,44 +626,54 @@ export default function GourmetSearch() {
                   <b style="font-size: 14px; color: #1f2937;">${index + 1}. ${place.displayName.text}</b><br/>
                   <span style="font-size: 11px; color: #6b7280; line-height: 1.4; display: block; margin: 4px 0;">${place.formattedAddress}</span>
                   ${place.rating ? `<span style="font-size: 12px;">⭐ ${place.rating}</span>` : ''}
-                  <button class="popup-scroll-btn" onclick="window.scrollToPlaceCard(${index})">
-                    📋 詳細を見る
-                  </button>
+                  <div class="popup-btn-area" data-btn-index="${index}" style="padding: 8px 4px;">
+                    <button class="popup-scroll-btn" onclick="window.scrollToPlaceCard(${index})">
+                      📋 詳細を見る
+                    </button>
+                  </div>
                 </div>
               `, { closeButton: true, autoClose: false, closeOnClick: false })
             
             // マウスオーバーで吹き出し表示
             marker.on('mouseover', () => {
-              if (closeTimeout) {
-                clearTimeout(closeTimeout)
-                closeTimeout = null
-              }
+              isMouseOverMarker = true
+              cancelClose()
               marker.openPopup()
             })
             
-            // マウスアウトで遅延後に閉じる（吹き出しへ移動する猶予）
+            // マウスアウトで遅延後に閉じる（ボタンへ移動する猶予）
             marker.on('mouseout', () => {
-              closeTimeout = setTimeout(() => {
-                marker.closePopup()
-              }, 300)
+              isMouseOverMarker = false
+              scheduleClose(250)
             })
             
-            // 吹き出しが開いた時にホバー検知を追加
+            // 吹き出しが開いた時にボタン付近のホバー検知を追加
             marker.on('popupopen', () => {
-              const popupEl = document.querySelector(`.marker-popup[data-index="${index}"]`)?.closest('.leaflet-popup')
-              if (popupEl) {
-                popupEl.addEventListener('mouseenter', () => {
-                  if (closeTimeout) {
-                    clearTimeout(closeTimeout)
-                    closeTimeout = null
-                  }
-                })
-                popupEl.addEventListener('mouseleave', () => {
-                  closeTimeout = setTimeout(() => {
-                    marker.closePopup()
-                  }, 300)
-                })
-              }
+              setTimeout(() => {
+                const btnArea = document.querySelector(`.popup-btn-area[data-btn-index="${index}"]`) as HTMLElement | null
+                
+                if (btnArea && !btnArea.dataset.hoverAttached) {
+                  btnArea.dataset.hoverAttached = 'true'
+                  
+                  // ボタン付近にマウスが入ったら維持
+                  btnArea.addEventListener('mouseenter', () => {
+                    isMouseOverBtnArea = true
+                    cancelClose()
+                  })
+                  
+                  // ボタン付近からマウスが離れたら閉じる
+                  btnArea.addEventListener('mouseleave', () => {
+                    isMouseOverBtnArea = false
+                    scheduleClose(100)
+                  })
+                }
+              }, 10)
+            })
+            
+            // 吹き出しが閉じた時にフラグをリセット
+            marker.on('popupclose', () => {
+              isMouseOverBtnArea = false
+              cancelClose()
             })
           }
         })
@@ -738,16 +826,24 @@ export default function GourmetSearch() {
   const handleSelectNode = (node: MoodTreeNode) => {
     // 子要素がある場合は次の階層を表示
     if (node.children && node.children.length > 0) {
-      setSelectedPath(prev => [...prev, node.name])
+      setSelectedPath(prev => {
+        // すでに末端ノードが選択されている場合は置き換え
+        if (prev.length > nodeHistory.length) {
+          return [...prev.slice(0, nodeHistory.length), node.name]
+        }
+        return [...prev, node.name]
+      })
       setNodeHistory(prev => [...prev, currentNodes])
       setCurrentNodes(node.children)
     } else {
-      // 末端ノード: まだ選択されていない場合のみ追加
+      // 末端ノード: 既に末端ノードが選択されている場合は置き換え、そうでなければ追加
       setSelectedPath(prev => {
-        // 最後の要素が同じノードなら追加しない
-        if (prev.length > 0 && prev[prev.length - 1] === node.name) {
-          return prev
+        // nodeHistory.length は今の階層に至るまでに選んだ親ノードの数
+        // 選択パスが親ノードの数より多い場合、すでに末端ノードが選択されているので置き換え
+        if (prev.length > nodeHistory.length) {
+          return [...prev.slice(0, nodeHistory.length), node.name]
         }
+        // まだ末端ノードが選ばれていない場合は追加
         return [...prev, node.name]
       })
     }
@@ -859,6 +955,8 @@ export default function GourmetSearch() {
           <p>あなたの気分に合ったお店を見つけよう</p>
         </header>
 
+        {/* 検索中は検索条件を非表示 */}
+        {!loading && (
         <div className="search-section">
           <h2 style={{ marginBottom: '20px', color: '#8b5cf6' }}>検索条件</h2>
           
@@ -1003,6 +1101,7 @@ export default function GourmetSearch() {
             </button>
           </div>
         </div>
+        )}
 
         {/* ワードツリーパネルモーダル */}
         {showMoodSearch && (
@@ -1568,10 +1667,13 @@ export default function GourmetSearch() {
                       {item.reason}
                     </p>
                   </div>
+                  
                   <GooglePlaceCard
                     place={item.place}
                     centerLat={lat ? parseFloat(lat) : undefined}
                     centerLng={lng ? parseFloat(lng) : undefined}
+                    videos={item.videos}
+                    onVideoClick={openVideoModal}
                   />
                 </div>
               ))}
@@ -1618,6 +1720,206 @@ export default function GourmetSearch() {
           </button>
         )}
       </div>
+
+      {/* 動画モーダル */}
+      {videoModal.isOpen && videoModal.videos.length > 0 && (
+        <div 
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.9)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '20px'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeVideoModal()
+          }}
+        >
+          {/* 閉じるボタン */}
+          <button
+            type="button"
+            onClick={closeVideoModal}
+            style={{
+              position: 'absolute',
+              top: '20px',
+              right: '20px',
+              background: 'rgba(255,255,255,0.1)',
+              border: 'none',
+              color: 'white',
+              fontSize: '32px',
+              cursor: 'pointer',
+              width: '48px',
+              height: '48px',
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'background 0.2s'
+            }}
+          >
+            ×
+          </button>
+
+          {/* 店舗名 */}
+          <div style={{
+            color: 'white',
+            fontSize: '1.1rem',
+            fontWeight: 'bold',
+            marginBottom: '12px',
+            textAlign: 'center'
+          }}>
+            🎬 {videoModal.placeName}
+          </div>
+
+          {/* 動画プレーヤー */}
+          <div style={{
+            width: '100%',
+            maxWidth: '900px',
+            position: 'relative'
+          }}>
+            <div style={{
+              position: 'relative',
+              paddingBottom: '56.25%',
+              height: 0,
+              background: '#000',
+              borderRadius: '12px',
+              overflow: 'hidden'
+            }}>
+              <iframe
+                key={videoModal.videos[videoModal.currentIndex].videoId}
+                src={`https://www.youtube.com/embed/${videoModal.videos[videoModal.currentIndex].videoId}?autoplay=1&rel=0&modestbranding=1`}
+                title={videoModal.videos[videoModal.currentIndex].title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  height: '100%',
+                  border: 'none'
+                }}
+              />
+            </div>
+
+            {/* ナビゲーションボタン（複数動画の場合） */}
+            {videoModal.videos.length > 1 && (
+              <>
+                {/* 前へボタン */}
+                <button
+                  type="button"
+                  onClick={prevVideo}
+                  style={{
+                    position: 'absolute',
+                    left: '-60px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'rgba(255,255,255,0.15)',
+                    border: 'none',
+                    color: 'white',
+                    fontSize: '24px',
+                    cursor: 'pointer',
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transition: 'background 0.2s'
+                  }}
+                >
+                  ◀
+                </button>
+                
+                {/* 次へボタン */}
+                <button
+                  type="button"
+                  onClick={nextVideo}
+                  style={{
+                    position: 'absolute',
+                    right: '-60px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'rgba(255,255,255,0.15)',
+                    border: 'none',
+                    color: 'white',
+                    fontSize: '24px',
+                    cursor: 'pointer',
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transition: 'background 0.2s'
+                  }}
+                >
+                  ▶
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* 動画情報 */}
+          <div style={{
+            maxWidth: '900px',
+            width: '100%',
+            marginTop: '16px',
+            padding: '0 20px'
+          }}>
+            <p style={{
+              color: 'white',
+              fontSize: '1rem',
+              margin: '0 0 8px 0',
+              lineHeight: '1.4'
+            }}>
+              {videoModal.videos[videoModal.currentIndex].title}
+            </p>
+            <p style={{
+              color: '#9ca3af',
+              fontSize: '0.85rem',
+              margin: 0
+            }}>
+              {videoModal.videos[videoModal.currentIndex].channelTitle}
+            </p>
+            
+            {/* ページインジケーター */}
+            {videoModal.videos.length > 1 && (
+              <div style={{
+                display: 'flex',
+                justifyContent: 'center',
+                gap: '8px',
+                marginTop: '16px'
+              }}>
+                {videoModal.videos.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setVideoModal(prev => ({ ...prev, currentIndex: idx }))}
+                    style={{
+                      width: idx === videoModal.currentIndex ? '24px' : '8px',
+                      height: '8px',
+                      borderRadius: '4px',
+                      background: idx === videoModal.currentIndex ? '#f59e0b' : 'rgba(255,255,255,0.3)',
+                      border: 'none',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                      padding: 0
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </>
   )
 }

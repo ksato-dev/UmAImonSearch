@@ -14,6 +14,7 @@ import (
 
 	"github.com/logbii/hack1_sato/backend/google"
 	"github.com/logbii/hack1_sato/backend/vertexai"
+	"github.com/logbii/hack1_sato/backend/youtube"
 )
 
 // MoodTreeNode はワードツリーのノード
@@ -24,8 +25,9 @@ type MoodTreeNode struct {
 
 // RecommendedPlace はおすすめ店舗と理由
 type RecommendedPlace struct {
-	Place  google.Place `json:"place"`
-	Reason string       `json:"reason"`
+	Place  google.Place    `json:"place"`
+	Reason string          `json:"reason"`
+	Videos []youtube.Video `json:"videos,omitempty"`
 }
 
 // RecommendPlacesResponse はおすすめ店舗のレスポンス
@@ -399,6 +401,34 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("[ワードパス検索] %d件のおすすめ店舗を生成", len(recommendedPlaces))
+
+	// YouTube動画を検索して追加（複数動画対応）
+	youtubeAPIKey := os.Getenv("YOUTUBE_API_KEY")
+	if youtubeAPIKey != "" {
+		youtubeClient := youtube.NewClient(youtubeAPIKey)
+		for i := range recommendedPlaces {
+			place := recommendedPlaces[i].Place
+			// 店舗タイプを取得
+			storeType := ""
+			if place.PrimaryTypeDisplayName.Text != "" {
+				storeType = place.PrimaryTypeDisplayName.Text
+			} else if place.PrimaryType != "" {
+				storeType = getTypeDisplayName(place.PrimaryType)
+			}
+			
+			videos, err := youtubeClient.SearchRestaurantVideos(place.DisplayName.Text, storeType, areaName, 3)
+			if err != nil {
+				log.Printf("[YouTube検索] %s の動画検索エラー: %v", place.DisplayName.Text, err)
+				continue
+			}
+			if len(videos) > 0 {
+				recommendedPlaces[i].Videos = videos
+				log.Printf("[YouTube検索] %s の動画を%d件取得", place.DisplayName.Text, len(videos))
+			}
+		}
+	} else {
+		log.Println("[YouTube検索] YOUTUBE_API_KEYが設定されていません。動画検索をスキップします")
+	}
 
 	json.NewEncoder(w).Encode(RecommendPlacesResponse{
 		RecommendedPlaces: recommendedPlaces,
