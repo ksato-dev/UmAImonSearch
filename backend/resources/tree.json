@@ -394,11 +394,29 @@
                 "children": [
                     {
                         "name": "肉のおかず",
-                        "children": []
+                        "children": [
+                            {
+                                "name": "焼き肉",
+                                "children": []
+                            },
+                            {
+                                "name": "唐揚げ",
+                                "children": []
+                            }
+                        ]
                     },
                     {
                         "name": "魚のおかず",
-                        "children": []
+                        "children": [
+                            {
+                                "name": "焼き魚",
+                                "children": []
+                            },
+                            {
+                                "name": "刺し身",
+                                "children": []
+                            }
+                        ]
                     }
                 ]
             },
@@ -452,7 +470,42 @@
                     },
                     {
                         "name": "うどん",
-                        "children": []
+                        "children": [
+                            {
+                                "name": "温かいうどん",
+                                "children": [
+                                    {
+                                        "name": "かけうどん",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "肉うどん",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "天ぷらうどん",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "力うどん",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "name": "冷たいうどん",
+                                "children": [
+                                    {
+                                        "name": "ぶっかけうどん",
+                                        "children": []
+                                    },
+                                    {
+                                        "name": "ざるうどん",
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
                     },
                     {
                         "name": "そば",
@@ -469,11 +522,62 @@
                 "children": [
                     {
                         "name": "惣菜パン",
-                        "children": []
+                        "children": [
+                            {
+                                "name": "ベーコンエピ",
+                                "children": []
+                            },
+                            {
+                                "name": "カレーパン",
+                                "children": []
+                            },
+                            {
+                                "name": "ソーセージパン",
+                                "children": []
+                            }
+                        ]
                     },
                     {
                         "name": "サンドイッチ",
-                        "children": []
+                        "children": [
+                            {
+                                "name": "ハムチーズサンド",
+                                "children": []
+                            },
+                            {
+                                "name": "BLTサンド",
+                                "children": []
+                            },
+                            {
+                                "name": "たまごサンド",
+                                "children": []
+                            },
+                            {
+                                "name": "チキンカツサンド",
+                                "children": []
+                            },
+                            {
+                                "name": "クラブハウスサンド",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "トースト",
+                        "children": [
+                            {
+                                "name": "チーズトースト",
+                                "children": []
+                            },
+                            {
+                                "name": "ガーリックトースト",
+                                "children": []
+                            },
+                            {
+                                "name": "ピザトースト",
+                                "children": []
+                            }
+                        ]
                     }
                 ]
             },

@@ -26,7 +26,6 @@ services:
       - "3000:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8080
-      - NEXT_PUBLIC_GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY}
     env_file:
       - ./backend/.env
     volumes:

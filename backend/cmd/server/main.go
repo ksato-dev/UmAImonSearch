@@ -27,9 +27,8 @@ var (
 
 func main() {
 	// .envファイルの読み込み（ローカル開発用）
-	if err := godotenv.Load(); err != nil {
-		log.Println("警告: .envファイルが見つかりません。環境変数から読み取ります。")
-	}
+	// Docker環境では env_file で環境変数が設定されるため、.envファイルは不要
+	_ = godotenv.Load() // エラーは無視（Docker環境では.envファイルがないのは正常）
 
 	// Google Places APIキーの取得
 	googleAPIKey := os.Getenv("GOOGLE_PLACES_API_KEY")
