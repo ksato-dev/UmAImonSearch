@@ -49,23 +49,24 @@ interface GooglePlaceCardProps {
   videos?: YouTubeVideo[]
   onVideoClick?: (videos: YouTubeVideo[], placeName: string) => void
   onPhotoClick?: (photos: string[], placeName: string, initialIndex: number) => void
+  onFocusMap?: (lat: number, lng: number) => void
 }
 
-export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, videos, onVideoClick, onPhotoClick }: GooglePlaceCardProps) {
+export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, videos, onVideoClick, onPhotoClick, onFocusMap }: GooglePlaceCardProps) {
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0)
 
-  const getPriceLevelText = (level?: string) => {
+  const getPriceLevelText = (level?: string): { symbol: string; label: string } => {
     switch (level) {
       case 'PRICE_LEVEL_INEXPENSIVE':
-        return '¥'
+        return { symbol: '¥', label: 'リーズナブル' }
       case 'PRICE_LEVEL_MODERATE':
-        return '¥¥'
+        return { symbol: '¥¥', label: '普通' }
       case 'PRICE_LEVEL_EXPENSIVE':
-        return '¥¥¥'
+        return { symbol: '¥¥¥', label: '高め' }
       case 'PRICE_LEVEL_VERY_EXPENSIVE':
-        return '¥¥¥¥'
+        return { symbol: '¥¥¥¥', label: '高級' }
       default:
-        return '不明'
+        return { symbol: '', label: '' }
     }
   }
 
@@ -108,21 +109,85 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
     ? calculateDistance(centerLat, centerLng, place.location.latitude, place.location.longitude)
     : null
 
+  // ウェブサイトのドメインが店舗名と関連しているかをチェック
+  const isWebsiteRelevant = (storeName: string, websiteUrl: string): boolean => {
+    try {
+      const url = new URL(websiteUrl)
+      const domain = url.hostname.toLowerCase().replace('www.', '')
+      const storeNameLower = storeName.toLowerCase()
+      
+      // 店舗名から主要なキーワードを抽出（カタカナ、ひらがな、漢字、英数字）
+      // 支店名（〇〇店）を除去
+      const cleanedName = storeNameLower.replace(/[\s　]*(店|本店|支店|.+店)$/g, '').trim()
+      
+      // 店舗名の各部分をチェック
+      const nameParts = cleanedName.split(/[\s　・/]+/).filter(part => part.length >= 2)
+      
+      // いずれかのキーワードがドメインに含まれていればOK
+      for (const part of nameParts) {
+        // ひらがな・カタカナ・漢字はそのままチェック
+        if (domain.includes(part)) {
+          return true
+        }
+        // 簡易的なローマ字変換チェック（主要なパターンのみ）
+        const romanized = part
+          .replace(/ラーメン/g, 'ramen')
+          .replace(/らーめん/g, 'ramen')
+          .replace(/豚/g, 'ton')
+          .replace(/山/g, 'yama')
+          .replace(/家/g, 'ya')
+          .replace(/屋/g, 'ya')
+          .replace(/丸/g, 'maru')
+          .replace(/亀/g, 'kame')
+        if (romanized !== part && domain.includes(romanized)) {
+          return true
+        }
+      }
+      
+      // 既知の問題のあるドメイン（異なるブランドのサイト）をブロック
+      const blockedDomains = [
+        'ganso-aburado.com',  // 元祖油堂（豚山とは別ブランド）
+      ]
+      if (blockedDomains.some(blocked => domain.includes(blocked))) {
+        // ドメインがブロックリストにあり、店舗名に関連がない場合は非表示
+        if (!domain.includes('butayama') && !domain.includes('豚山')) {
+          return false
+        }
+      }
+      
+      // Google系のURL（maps.google.comなど）は表示しない
+      if (domain.includes('google.com') || domain.includes('google.co.jp')) {
+        return false
+      }
+      
+      // デフォルトで表示（誤検知を避けるため）
+      return true
+    } catch {
+      return true
+    }
+  }
+
+  // ウェブサイトを表示するかどうか
+  const showWebsite = place.websiteUri && isWebsiteRelevant(place.displayName.text, place.websiteUri)
+
   const hasVideos = videos && videos.length > 0 && onVideoClick
   const hasPhotos = photoUrls.length > 0  // バックエンドでURL生成済みなのでapiKeyチェック不要
   const hasMedia = hasVideos || hasPhotos
 
   // 動画が0件なら自動的に画像モード、それ以外はデフォルト動画モード
   const [mediaMode, setMediaMode] = useState<'video' | 'photo'>(hasVideos ? 'video' : 'photo')
+  // ユーザーが手動で選択したかどうかを追跡
+  const [userSelected, setUserSelected] = useState(false)
 
-  // videos が変更されたときにモードを更新
+  // videos が変更されたときにモードを更新（ユーザーが手動選択していない場合のみ）
   useEffect(() => {
+    if (userSelected) return  // ユーザーが手動で選択した場合は変更しない
     if (!hasVideos && hasPhotos) {
       setMediaMode('photo')
     } else if (hasVideos) {
       setMediaMode('video')
     }
-  }, [hasVideos, hasPhotos])
+  }, [hasVideos, hasPhotos, userSelected])
 
   // 写真の前後ナビゲーション
   const nextPhoto = () => {
@@ -216,14 +281,14 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
               <button
                 type="button"
                 className={`toggle-btn ${mediaMode === 'video' ? 'active' : ''}`}
-                onClick={() => setMediaMode('video')}
+                onClick={() => { setUserSelected(true); setMediaMode('video') }}
               >
                 🎬 動画
               </button>
               <button
                 type="button"
                 className={`toggle-btn ${mediaMode === 'photo' ? 'active' : ''}`}
-                onClick={() => setMediaMode('photo')}
+                onClick={() => { setUserSelected(true); setMediaMode('photo') }}
               >
                 📷 写真
               </button>
@@ -269,10 +334,21 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
             </div>
           )}
           
-          {place.priceLevel && (
-            <span style={{ fontSize: '1.1rem', color: '#4caf50' }}>
-              {getPriceLevelText(place.priceLevel)}
-            </span>
+          {place.priceLevel && getPriceLevelText(place.priceLevel).symbol && (
+            <div style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '4px',
+              padding: '4px 10px',
+              background: '#dcfce7',
+              borderRadius: '12px',
+              fontSize: '0.9rem',
+              fontWeight: '600',
+              color: '#16a34a'
+            }}>
+              <span>{getPriceLevelText(place.priceLevel).symbol}</span>
+              <span style={{ fontSize: '0.8rem', color: '#22c55e' }}>{getPriceLevelText(place.priceLevel).label}</span>
+            </div>
           )}
         </div>
 
@@ -311,6 +387,16 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
         )}
 
         <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+          {onFocusMap && (
+            <button
+              type="button"
+              onClick={() => onFocusMap(place.location.latitude, place.location.longitude)}
+              className="shop-link"
+              style={{ background: '#f59e0b', border: 'none', cursor: 'pointer' }}
+            >
+              🗺️ 周辺の地図を見る
+            </button>
+          )}
           {place.googleMapsUri && (
             <a
               href={place.googleMapsUri}
@@ -322,7 +408,7 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
               Google マップで見る →
             </a>
           )}
-          {place.websiteUri && (
+          {showWebsite && (
             <a
               href={place.websiteUri}
               target="_blank"

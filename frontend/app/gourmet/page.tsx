@@ -9,6 +9,7 @@ declare global {
   interface Window {
     L: typeof L
     scrollToPlaceCard: (index: number) => void
+    openGoogleMap: (url: string) => void
   }
 }
 declare const L: {
@@ -54,7 +55,6 @@ const leafletStyles = `
   .popup-scroll-btn {
     display: block;
     width: 100%;
-    margin-top: 8px;
     padding: 6px 12px;
     background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
     color: white;
@@ -68,6 +68,12 @@ const leafletStyles = `
   .popup-scroll-btn:hover {
     transform: scale(1.02);
     box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4);
+  }
+  .popup-google-map-btn {
+    background: linear-gradient(135deg, #4285f4 0%, #3367d6 100%) !important;
+  }
+  .popup-google-map-btn:hover {
+    box-shadow: 0 2px 8px rgba(66, 133, 244, 0.4) !important;
   }
   .marker-label {
     background: white;
@@ -588,6 +594,11 @@ export default function GourmetSearch() {
           }
         }
 
+        // グローバル関数: Google マップを開く
+        window.openGoogleMap = (url: string) => {
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }
+
         // 地図を作成
         const map = L.map(mapContainerRef.current, {
           scrollWheelZoom: true,
@@ -677,10 +688,13 @@ export default function GourmetSearch() {
                   <b style="font-size: 14px; color: #1f2937;">${index + 1}. ${place.displayName.text}</b><br/>
                   <span style="font-size: 11px; color: #6b7280; line-height: 1.4; display: block; margin: 4px 0;">${place.formattedAddress}</span>
                   ${place.rating ? `<span style="font-size: 12px;">⭐ ${place.rating}</span>` : ''}
-                  <div class="popup-btn-area" data-btn-index="${index}" style="padding: 8px 4px;">
+                  <div class="popup-btn-area" data-btn-index="${index}" style="padding: 8px 4px; display: flex; flex-direction: column; gap: 6px;">
                     <button class="popup-scroll-btn" onclick="window.scrollToPlaceCard(${index})">
                       📋 詳細を見る
                     </button>
+                    ${place.googleMapsUri ? `<button class="popup-scroll-btn popup-google-map-btn" onclick="window.openGoogleMap('${place.googleMapsUri}')">
+                      🗺️ Google マップで見る
+                    </button>` : ''}
                   </div>
                 </div>
               `, { closeButton: true, autoClose: false, closeOnClick: false })
@@ -770,6 +784,18 @@ export default function GourmetSearch() {
   const scrollToMap = useCallback(() => {
     if (mapSectionRef.current) {
       mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [])
+
+  // 地図を特定の座標にフォーカスする関数
+  const focusMapOnPlace = useCallback((lat: number, lng: number) => {
+    // まず地図セクションにスクロール
+    if (mapSectionRef.current) {
+      mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    // 地図をフォーカス
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.setView([lat, lng], 17)
     }
   }, [])
 
@@ -887,15 +913,20 @@ export default function GourmetSearch() {
 
   // パネルをクリックして選択
   const handleSelectNode = (node: MoodTreeNode) => {
+    // 「フリーワード検索履歴」カテゴリは選択パスに追加しない
+    const isExcludedCategory = node.name === 'フリーワード検索履歴'
+    
     // 子要素がある場合は次の階層を表示
     if (node.children && node.children.length > 0) {
-      setSelectedPath(prev => {
-        // すでに末端ノードが選択されている場合は置き換え
-        if (prev.length > nodeHistory.length) {
-          return [...prev.slice(0, nodeHistory.length), node.name]
-        }
-        return [...prev, node.name]
-      })
+      if (!isExcludedCategory) {
+        setSelectedPath(prev => {
+          // すでに末端ノードが選択されている場合は置き換え
+          if (prev.length > nodeHistory.length) {
+            return [...prev.slice(0, nodeHistory.length), node.name]
+          }
+          return [...prev, node.name]
+        })
+      }
       setNodeHistory(prev => [...prev, currentNodes])
       setCurrentNodes(node.children)
     } else {
@@ -1805,8 +1836,13 @@ export default function GourmetSearch() {
               AIがおすすめ店舗を選定中...
             </h3>
             {selectedPath.length > 0 && (
-              <p style={{ color: '#a5b4fc', fontSize: '0.9rem', margin: '0 0 24px 0' }}>
+              <p style={{ color: '#a5b4fc', fontSize: '0.9rem', margin: '0 0 8px 0' }}>
                 🎯 「{getPathDisplayText()}」
+              </p>
+            )}
+            {addedFreewords.length > 0 && (
+              <p style={{ color: '#c4b5fd', fontSize: '0.85rem', margin: '0 0 24px 0' }}>
+                ✏️ 追加フリーワード: {addedFreewords.join('、')}
               </p>
             )}
 
@@ -2140,6 +2176,7 @@ export default function GourmetSearch() {
                     videos={item.videos}
                     onVideoClick={openVideoModal}
                     onPhotoClick={openPhotoModal}
+                    onFocusMap={focusMapOnPlace}
                   />
                 </div>
               ))}

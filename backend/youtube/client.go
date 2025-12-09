@@ -170,6 +170,31 @@ func isCommonSuffix(s string) bool {
 	return false
 }
 
+// negativeWords はネガティブなワードのリスト（これらを含む動画は除外される）
+var negativeWords = []string{
+	"まずい", "不味い", "マズい", "マズイ",
+	"ひどい", "酷い", "ヒドい", "ヒドイ",
+	"最悪", "最低",
+	"がっかり", "ガッカリ",
+	"失敗", "後悔",
+	"炎上", "批判",
+	"閉店", "潰れ",
+	"食中毒", "腹痛",
+	"詐欺", "ぼったくり", "ボッタクリ",
+	"二度と行かない", "もう行かない",
+}
+
+// containsNegativeWord は動画のタイトルや説明文にネガティブワードが含まれているかをチェック
+func containsNegativeWord(video Video) bool {
+	searchText := video.Title + " " + video.Description
+	for _, word := range negativeWords {
+		if strings.Contains(searchText, word) {
+			return true
+		}
+	}
+	return false
+}
+
 // isVideoRelevant は動画が店舗に関連しているかをチェック
 func isVideoRelevant(video Video, storeName string, keywords []string) bool {
 	// タイトルと説明文を結合して検索対象とする
@@ -245,6 +270,10 @@ func (c *Client) SearchRestaurantVideos(storeName string, storeType string, area
 func filterRelevantVideos(videos []Video, storeName string, keywords []string, maxResults int) []Video {
 	filtered := make([]Video, 0)
 	for _, video := range videos {
+		// ネガティブワードを含む動画は除外
+		if containsNegativeWord(video) {
+			continue
+		}
 		if isVideoRelevant(video, storeName, keywords) {
 			filtered = append(filtered, video)
 			if len(filtered) >= maxResults {

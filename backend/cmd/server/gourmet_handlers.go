@@ -340,15 +340,19 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// JSONをパース
+	// JSONをパース - マークダウンのコードブロックを除去
 	responseText = strings.TrimSpace(responseText)
-	if strings.HasPrefix(responseText, "```json") {
-		responseText = strings.TrimPrefix(responseText, "```json")
-		responseText = strings.TrimSuffix(responseText, "```")
-		responseText = strings.TrimSpace(responseText)
-	} else if strings.HasPrefix(responseText, "```") {
-		responseText = strings.TrimPrefix(responseText, "```")
-		responseText = strings.TrimSuffix(responseText, "```")
+	// ```json または ``` で始まる場合、JSONの開始{と終了}を抽出
+	if strings.HasPrefix(responseText, "```") {
+		// JSONオブジェクトの開始位置を見つける
+		startIdx := strings.Index(responseText, "{")
+		if startIdx != -1 {
+			// 最後の}を見つける
+			endIdx := strings.LastIndex(responseText, "}")
+			if endIdx != -1 && endIdx > startIdx {
+				responseText = responseText[startIdx : endIdx+1]
+			}
+		}
 		responseText = strings.TrimSpace(responseText)
 	}
 
@@ -416,7 +420,7 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 				storeType = getTypeDisplayName(place.PrimaryType)
 			}
 			
-			videos, err := youtubeClient.SearchRestaurantVideos(place.DisplayName.Text, storeType, areaName, 1)
+			videos, err := youtubeClient.SearchRestaurantVideos(place.DisplayName.Text, storeType, areaName, 3)
 			if err != nil {
 				log.Printf("[YouTube検索] %s の動画検索エラー: %v", place.DisplayName.Text, err)
 				continue
@@ -430,16 +434,11 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		log.Println("[YouTube検索] YOUTUBE_API_KEYが設定されていません。動画検索をスキップします")
 	}
 
-	// 画像URLを生成して追加（最大5枚に制限 - 最初の写真ほど関連性が高い傾向）
+	// 画像URLを生成して追加
 	placesAPIKey := os.Getenv("GOOGLE_PLACES_API_KEY")
 	if placesAPIKey != "" {
-		const maxPhotos = 5
 		for i := range recommendedPlaces {
 			place := &recommendedPlaces[i].Place
-			// 写真数を制限
-			if len(place.Photos) > maxPhotos {
-				place.Photos = place.Photos[:maxPhotos]
-			}
 			for j := range place.Photos {
 				if place.Photos[j].Name != "" {
 					place.Photos[j].URL = fmt.Sprintf("https://places.googleapis.com/v1/%s/media?maxWidthPx=800&key=%s", place.Photos[j].Name, placesAPIKey)
@@ -513,13 +512,15 @@ func convertMoodPathToSearchQuery(moodPath []string, areaName string) string {
 	}
 
 	responseText = strings.TrimSpace(responseText)
-	if strings.HasPrefix(responseText, "```json") {
-		responseText = strings.TrimPrefix(responseText, "```json")
-		responseText = strings.TrimSuffix(responseText, "```")
-		responseText = strings.TrimSpace(responseText)
-	} else if strings.HasPrefix(responseText, "```") {
-		responseText = strings.TrimPrefix(responseText, "```")
-		responseText = strings.TrimSuffix(responseText, "```")
+	// ```json または ``` で始まる場合、JSONの開始{と終了}を抽出
+	if strings.HasPrefix(responseText, "```") {
+		startIdx := strings.Index(responseText, "{")
+		if startIdx != -1 {
+			endIdx := strings.LastIndex(responseText, "}")
+			if endIdx != -1 && endIdx > startIdx {
+				responseText = responseText[startIdx : endIdx+1]
+			}
+		}
 		responseText = strings.TrimSpace(responseText)
 	}
 
