@@ -244,6 +244,8 @@ export default function GourmetSearch() {
   const [loadingStep, setLoadingStep] = useState('')
   const [recommendedPlaces, setRecommendedPlaces] = useState<RecommendedPlace[]>([])
   const [recommendationAnalysis, setRecommendationAnalysis] = useState<string>('')
+  const [lastMoodPath, setLastMoodPath] = useState<string[]>([])  // 前回の検索気分
+  const [lastFreewords, setLastFreewords] = useState<string[]>([])  // 前回のフリーワード
   const [showMap, setShowMap] = useState(true)
   const [selectedPlaceIndex, setSelectedPlaceIndex] = useState<number | null>(null)
   const [showBackToMapButton, setShowBackToMapButton] = useState(false)
@@ -252,6 +254,19 @@ export default function GourmetSearch() {
   const mapInstanceRef = useRef<L.Map | null>(null)
   const mapBoundsRef = useRef<L.LatLngBounds | null>(null)
   
+  // 詳細設定
+  interface SearchSettings {
+    enableVideoSearch: boolean
+    searchCount: number        // おすすめ件数（3-20件）
+    confidenceThreshold: number // AI自信度の閾値（0-100）
+  }
+  const [searchSettings, setSearchSettings] = useState<SearchSettings>({
+    enableVideoSearch: true,
+    searchCount: 10,
+    confidenceThreshold: 70
+  })
+  const [showSettingsModal, setShowSettingsModal] = useState(false)
+
   // 動画モーダル
   const [videoModal, setVideoModal] = useState<VideoModalState>({
     isOpen: false,
@@ -877,8 +892,10 @@ export default function GourmetSearch() {
         throw new Error('ワードツリーの取得に失敗しました')
       }
       const data = await response.json()
-      setMoodTree(data)
-      setCurrentNodes(data)
+      // 「フリーワード検索履歴」カテゴリはパネルに表示しない
+      const filteredData = data.filter((node: MoodTreeNode) => node.name !== 'フリーワード検索履歴')
+      setMoodTree(filteredData)
+      setCurrentNodes(filteredData)
       setNodeHistory([])
       // resetSelectionがtrueの場合のみ選択をクリア
       if (resetSelection) {
@@ -969,7 +986,9 @@ export default function GourmetSearch() {
         throw new Error('ワードツリーの取得に失敗しました')
       }
       const data = await response.json()
-      setMoodTree(data)
+      // 「フリーワード検索履歴」カテゴリはパネルに表示しない
+      const filteredData = data.filter((node: MoodTreeNode) => node.name !== 'フリーワード検索履歴')
+      setMoodTree(filteredData)
       // currentNodesとnodeHistoryは維持（選択状態を保持）
     } catch (err) {
       console.error('ワードツリー再読み込みエラー:', err)
@@ -991,14 +1010,13 @@ export default function GourmetSearch() {
     setLoadingProgress(0)
     setLoadingStep('検索を準備中...')
 
-    // プログレス更新用のインターバル
+    // プログレス更新用のインターバル（並列処理対応）
     const progressSteps = [
       { progress: 10, step: '検索条件を送信中...' },
       { progress: 25, step: '周辺の店舗を検索中...' },
-      { progress: 40, step: 'AIが店舗を分析中...' },
-      { progress: 55, step: 'おすすめ店舗を選定中...' },
-      { progress: 70, step: '関連動画を検索中...' },
-      { progress: 85, step: '店舗画像を取得中...' },
+      { progress: 45, step: 'AIが店舗を分析中...' },
+      { progress: 65, step: 'おすすめ店舗を選定中...' },
+      { progress: 85, step: '🚀 動画・画像を並列取得中...' },
     ]
     let stepIndex = 0
     const progressInterval = setInterval(() => {
@@ -1007,11 +1025,15 @@ export default function GourmetSearch() {
         setLoadingStep(progressSteps[stepIndex].step)
         stepIndex++
       }
-    }, 1500)
+    }, 1200)
 
     try {
       // selectedPathとaddedFreewordsを結合
       const combinedMoodPath = [...selectedPath, ...addedFreewords]
+      
+      // 前回の検索気分を保存
+      setLastMoodPath([...selectedPath])
+      setLastFreewords([...addedFreewords])
       
       // 現在地モードでも住所があれば送信（より精度の高い検索のため）
       const requestBody = {
@@ -1019,7 +1041,9 @@ export default function GourmetSearch() {
         lat: lat ? parseFloat(lat) : 0,
         lng: lng ? parseFloat(lng) : 0,
         address: address || '',  // 両モードで住所があれば送信
-        count: 10  // 固定10件
+        count: searchSettings.searchCount,  // おすすめ件数
+        confidenceThreshold: searchSettings.confidenceThreshold,  // AI自信度閾値
+        enableVideoSearch: searchSettings.enableVideoSearch  // 動画検索フラグ
       }
 
       console.log('🔍 ワードパス検索API呼び出し:', requestBody)
@@ -1036,12 +1060,13 @@ export default function GourmetSearch() {
       setLoadingProgress(95)
       setLoadingStep('結果を整理中...')
 
-      if (!response.ok) {
-        throw new Error('検索に失敗しました')
-      }
-
       const data = await response.json()
       console.log('✅ 検索結果:', data)
+
+      if (!response.ok) {
+        // バックエンドからのエラーメッセージを表示
+        throw new Error(data.error || '検索に失敗しました')
+      }
 
       setLoadingProgress(100)
       setLoadingStep('完了!')
@@ -1052,7 +1077,8 @@ export default function GourmetSearch() {
           setRecommendationAnalysis(data.analysis)
         }
       } else {
-        setError('条件に合う店舗が見つかりませんでした')
+        // AIがおすすめを選定できなかった場合
+        setError(data.analysis || '条件に合うおすすめ店舗が見つかりませんでした')
       }
     } catch (err) {
       clearInterval(progressInterval)
@@ -1250,7 +1276,7 @@ export default function GourmetSearch() {
           )}
 
           {/* 今の気分から探すボタン */}
-          <div style={{ marginBottom: '24px', textAlign: 'center' }}>
+          <div style={{ marginBottom: '24px', textAlign: 'center', display: 'flex', justifyContent: 'center', gap: '16px', flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={handleMoodSearchStart}
@@ -1271,6 +1297,33 @@ export default function GourmetSearch() {
             >
               ✨ 今の気分から探す
             </button>
+            {/* 前回の気分で探すボタン */}
+            {lastMoodPath.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPath([...lastMoodPath])
+                  setAddedFreewords([...lastFreewords])
+                  handleMoodSearchStart()
+                }}
+                disabled={(searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address)}
+                style={{
+                  padding: '16px 32px',
+                  borderRadius: '12px',
+                  border: '2px solid #10b981',
+                  background: 'linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%)',
+                  color: '#065f46',
+                  fontWeight: 'bold',
+                  fontSize: '1.1rem',
+                  cursor: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 'not-allowed' : 'pointer',
+                  transition: 'all 0.3s',
+                  boxShadow: '0 4px 6px rgba(16, 185, 129, 0.2)',
+                  opacity: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 0.6 : 1
+                }}
+              >
+                🔄 前回の気分で探す
+              </button>
+            )}
           </div>
         </div>
         )}
@@ -1288,20 +1341,20 @@ export default function GourmetSearch() {
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 1000,
-            padding: '20px'
+            padding: '12px'
           }}>
             <div style={{
               background: 'white',
               borderRadius: '16px',
-              padding: '32px',
-              maxWidth: '700px',
+              padding: '20px',
+              maxWidth: '900px',
               width: '100%',
-              maxHeight: '90vh',
+              maxHeight: '95vh',
               overflowY: 'auto',
               boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-                <h2 style={{ margin: 0, color: '#8b5cf6', fontSize: '1.5rem' }}>✨ 今の気分は？</h2>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h2 style={{ margin: 0, color: '#8b5cf6', fontSize: '1.3rem' }}>✨ 今の気分は？</h2>
                 <button
                   type="button"
                   onClick={() => {
@@ -1320,89 +1373,101 @@ export default function GourmetSearch() {
                 </button>
               </div>
 
-              {/* 選択パスの表示 */}
-              {selectedPath.length > 0 && (
+              {/* 選択状態エリア（選択パス + フリーワード） */}
+              {(selectedPath.length > 0 || addedFreewords.length > 0) && (
                 <div style={{
-                  marginBottom: '20px',
-                  padding: '16px',
-                  background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
-                  borderRadius: '12px',
-                  border: '1px solid #7dd3fc'
+                  display: 'flex',
+                  gap: '12px',
+                  marginBottom: '12px',
+                  flexWrap: 'wrap'
                 }}>
-                  <div style={{ fontSize: '0.85rem', color: '#0369a1', marginBottom: '8px', fontWeight: '600' }}>
-                    🎯 選択中の気分
-                  </div>
-                  <div style={{
-                    fontSize: '1rem',
-                    color: '#0c4a6e',
-                    fontWeight: '500',
-                    lineHeight: '1.6'
-                  }}>
-                    {getPathDisplayText()}
-                  </div>
-                </div>
-              )}
-
-              {/* 追加フリーワードの表示 */}
-              {addedFreewords.length > 0 && (
-                <div style={{
-                  marginBottom: '20px',
-                  padding: '16px',
-                  background: 'linear-gradient(135deg, #fefce8 0%, #fef9c3 100%)',
-                  borderRadius: '12px',
-                  border: '1px solid #fde047'
-                }}>
-                  <div style={{ fontSize: '0.85rem', color: '#a16207', marginBottom: '12px', fontWeight: '600' }}>
-                    ✏️ 追加フリーワード
-                  </div>
-                  <div style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '8px'
-                  }}>
-                    {addedFreewords.map((freeword, index) => (
-                      <div
-                        key={index}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '6px 10px',
-                          background: 'white',
-                          borderRadius: '20px',
-                          border: '1px solid #fbbf24',
-                          fontSize: '0.9rem',
-                          color: '#92400e',
-                          fontWeight: '500'
-                        }}
-                      >
-                        <span>{freeword}</span>
-                        <button
-                          type="button"
-                          onClick={() => removeFreeword(freeword)}
-                          style={{
-                            background: '#fef3c7',
-                            border: 'none',
-                            borderRadius: '50%',
-                            width: '18px',
-                            height: '18px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                            color: '#b45309',
-                            fontSize: '12px',
-                            fontWeight: 'bold',
-                            lineHeight: 1,
-                            padding: 0
-                          }}
-                          title="削除"
-                        >
-                          ✕
-                        </button>
+                  {/* 選択パスの表示 */}
+                  {selectedPath.length > 0 && (
+                    <div style={{
+                      flex: '1 1 auto',
+                      minWidth: '200px',
+                      padding: '10px 14px',
+                      background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
+                      borderRadius: '10px',
+                      border: '1px solid #7dd3fc'
+                    }}>
+                      <div style={{ fontSize: '0.75rem', color: '#0369a1', marginBottom: '4px', fontWeight: '600' }}>
+                        🎯 選択中の気分
                       </div>
-                    ))}
-                  </div>
+                      <div style={{
+                        fontSize: '0.9rem',
+                        color: '#0c4a6e',
+                        fontWeight: '500',
+                        lineHeight: '1.4'
+                      }}>
+                        {getPathDisplayText()}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 追加フリーワードの表示 */}
+                  {addedFreewords.length > 0 && (
+                    <div style={{
+                      flex: '1 1 auto',
+                      minWidth: '150px',
+                      padding: '10px 14px',
+                      background: 'linear-gradient(135deg, #fefce8 0%, #fef9c3 100%)',
+                      borderRadius: '10px',
+                      border: '1px solid #fde047'
+                    }}>
+                      <div style={{ fontSize: '0.75rem', color: '#a16207', marginBottom: '6px', fontWeight: '600' }}>
+                        ✏️ 追加フリーワード
+                      </div>
+                      <div style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '6px'
+                      }}>
+                        {addedFreewords.map((freeword, index) => (
+                          <div
+                            key={index}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '4px 8px',
+                              background: 'white',
+                              borderRadius: '16px',
+                              border: '1px solid #fbbf24',
+                              fontSize: '0.8rem',
+                              color: '#92400e',
+                              fontWeight: '500'
+                            }}
+                          >
+                            <span>{freeword}</span>
+                            <button
+                              type="button"
+                              onClick={() => removeFreeword(freeword)}
+                              style={{
+                                background: '#fef3c7',
+                                border: 'none',
+                                borderRadius: '50%',
+                                width: '16px',
+                                height: '16px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                color: '#b45309',
+                                fontSize: '11px',
+                                fontWeight: 'bold',
+                                lineHeight: 1,
+                                padding: 0
+                              }}
+                              title="削除"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1452,10 +1517,10 @@ export default function GourmetSearch() {
                     style={{
                       position: 'relative',
                       width: '100%',
-                      minHeight: '400px',
-                      marginBottom: '24px',
+                      minHeight: '280px',
+                      marginBottom: '12px',
                       overflow: 'auto',
-                      borderRadius: '16px',
+                      borderRadius: '12px',
                       background: 'linear-gradient(135deg, #faf5ff 0%, #f0f9ff 50%, #f0fdf4 100%)',
                       border: '1px solid #e5e7eb'
                     }}
@@ -1467,7 +1532,7 @@ export default function GourmetSearch() {
                       style={{
                         position: 'relative',
                         width: '100%',
-                        height: '450px'
+                        height: '320px'
                       }}
                     >
                       {currentNodes.map((node, index) => {
@@ -1685,6 +1750,48 @@ export default function GourmetSearch() {
                     🔍 検索する
                   </button>
                 </div>
+                {/* 詳細設定ボタン */}
+                <div style={{ 
+                  marginTop: '16px', 
+                  display: 'flex', 
+                  justifyContent: 'space-between', 
+                  alignItems: 'center',
+                  padding: '12px 16px',
+                  background: '#f9fafb',
+                  borderRadius: '10px',
+                  border: '1px solid #e5e7eb'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                      🎯 {searchSettings.searchCount}件
+                    </span>
+                    <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                      📊 自信度{searchSettings.confidenceThreshold}%以上
+                    </span>
+                    <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                      🎬 {searchSettings.enableVideoSearch ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSettingsModal(true)}
+                    style={{
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      background: 'white',
+                      color: '#6b7280',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    ⚙️ 詳細設定
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1811,6 +1918,277 @@ export default function GourmetSearch() {
           </div>
         )}
 
+        {/* 詳細設定モーダル */}
+        {showSettingsModal && (
+          <div style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '20px'
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowSettingsModal(false)
+          }}
+          >
+            <div style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              maxWidth: '480px',
+              width: '100%',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.3)'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <h3 style={{ margin: 0, color: '#1f2937', fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  ⚙️ 詳細設定
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsModal(false)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    fontSize: '24px',
+                    cursor: 'pointer',
+                    color: '#6b7280',
+                    lineHeight: 1
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+
+              {/* 設定項目リスト */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* おすすめ件数 */}
+                <div style={{
+                  padding: '16px',
+                  background: '#f9fafb',
+                  borderRadius: '12px',
+                  border: '1px solid #e5e7eb'
+                }}>
+                  <div style={{ fontWeight: '600', color: '#1f2937', fontSize: '0.95rem', marginBottom: '4px' }}>
+                    🎯 おすすめ件数
+                  </div>
+                  <div style={{ color: '#6b7280', fontSize: '0.8rem', marginBottom: '12px' }}>
+                    AIがおすすめする店舗の最大件数
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <input
+                      type="range"
+                      min="3"
+                      max="20"
+                      value={searchSettings.searchCount}
+                      onChange={(e) => setSearchSettings(prev => ({
+                        ...prev,
+                        searchCount: parseInt(e.target.value)
+                      }))}
+                      style={{
+                        flex: 1,
+                        height: '8px',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                        accentColor: '#8b5cf6'
+                      }}
+                    />
+                    <span style={{
+                      color: '#1f2937',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      minWidth: '50px',
+                      textAlign: 'center',
+                      background: 'white',
+                      padding: '4px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #e5e7eb'
+                    }}>
+                      {searchSettings.searchCount}件
+                    </span>
+                  </div>
+                </div>
+
+                {/* AI自信度閾値 */}
+                <div style={{
+                  padding: '16px',
+                  background: '#f9fafb',
+                  borderRadius: '12px',
+                  border: '1px solid #e5e7eb'
+                }}>
+                  <div style={{ fontWeight: '600', color: '#1f2937', fontSize: '0.95rem', marginBottom: '4px' }}>
+                    📊 AI自信度フィルター
+                  </div>
+                  <div style={{ color: '#6b7280', fontSize: '0.8rem', marginBottom: '12px' }}>
+                    この値以上の自信度を持つ店舗のみ表示
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={searchSettings.confidenceThreshold}
+                      onChange={(e) => setSearchSettings(prev => ({
+                        ...prev,
+                        confidenceThreshold: parseInt(e.target.value)
+                      }))}
+                      style={{
+                        flex: 1,
+                        height: '8px',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                        accentColor: '#8b5cf6'
+                      }}
+                    />
+                    <span style={{
+                      color: '#1f2937',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      minWidth: '50px',
+                      textAlign: 'center',
+                      background: 'white',
+                      padding: '4px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #e5e7eb'
+                    }}>
+                      {searchSettings.confidenceThreshold}%
+                    </span>
+                  </div>
+                  <div style={{
+                    marginTop: '8px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: '0.7rem',
+                    color: '#9ca3af'
+                  }}>
+                    <span>緩い（多く表示）</span>
+                    <span>厳しい（厳選表示）</span>
+                  </div>
+                </div>
+
+                {/* 動画検索設定 */}
+                <div style={{
+                  padding: '16px',
+                  background: '#f9fafb',
+                  borderRadius: '12px',
+                  border: '1px solid #e5e7eb'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontWeight: '600', color: '#1f2937', fontSize: '0.95rem', marginBottom: '4px' }}>
+                        🎬 動画検索
+                      </div>
+                      <div style={{ color: '#6b7280', fontSize: '0.8rem' }}>
+                        YouTube動画を検索して表示します
+                      </div>
+                    </div>
+                    <label style={{
+                      position: 'relative',
+                      display: 'inline-block',
+                      width: '52px',
+                      height: '28px',
+                      cursor: 'pointer'
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={searchSettings.enableVideoSearch}
+                        onChange={(e) => setSearchSettings(prev => ({
+                          ...prev,
+                          enableVideoSearch: e.target.checked
+                        }))}
+                        style={{ opacity: 0, width: 0, height: 0 }}
+                      />
+                      <span style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        background: searchSettings.enableVideoSearch ? '#8b5cf6' : '#d1d5db',
+                        borderRadius: '14px',
+                        transition: 'background 0.3s'
+                      }}>
+                        <span style={{
+                          position: 'absolute',
+                          content: '""',
+                          height: '22px',
+                          width: '22px',
+                          left: searchSettings.enableVideoSearch ? '27px' : '3px',
+                          bottom: '3px',
+                          background: 'white',
+                          borderRadius: '50%',
+                          transition: 'left 0.3s',
+                          boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                        }} />
+                      </span>
+                    </label>
+                  </div>
+                  {!searchSettings.enableVideoSearch && (
+                    <div style={{
+                      marginTop: '12px',
+                      padding: '8px 12px',
+                      background: '#fef3c7',
+                      borderRadius: '8px',
+                      color: '#92400e',
+                      fontSize: '0.8rem'
+                    }}>
+                      💡 動画検索をオフにすると検索が高速化されます
+                    </div>
+                  )}
+                </div>
+
+                {/* 今後追加される設定項目のプレースホルダー */}
+                {/* 
+                <div style={{
+                  padding: '16px',
+                  background: '#f9fafb',
+                  borderRadius: '12px',
+                  border: '1px solid #e5e7eb'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div style={{ fontWeight: '600', color: '#1f2937', fontSize: '0.95rem', marginBottom: '4px' }}>
+                        🔧 新しい設定項目
+                      </div>
+                      <div style={{ color: '#6b7280', fontSize: '0.8rem' }}>
+                        説明文
+                      </div>
+                    </div>
+                    // トグルスイッチなど
+                  </div>
+                </div>
+                */}
+              </div>
+
+              {/* 閉じるボタン */}
+              <div style={{ marginTop: '24px', textAlign: 'right' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsModal(false)}
+                  style={{
+                    padding: '10px 24px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
+                    color: 'white',
+                    fontWeight: 'bold',
+                    cursor: 'pointer',
+                    fontSize: '0.95rem'
+                  }}
+                >
+                  完了
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ローディング表示（プログレスバー付き） */}
         {loading && (
           <div style={{
@@ -1913,10 +2291,9 @@ export default function GourmetSearch() {
             }}>
               {loadingProgress >= 10 && <span>✓ 検索条件を送信</span>}
               {loadingProgress >= 25 && <span>✓ 周辺の店舗を検索</span>}
-              {loadingProgress >= 40 && <span>✓ AIが店舗を分析</span>}
-              {loadingProgress >= 55 && <span>✓ おすすめ店舗を選定</span>}
-              {loadingProgress >= 70 && <span>✓ 関連動画を検索</span>}
-              {loadingProgress >= 85 && <span>✓ 店舗画像を取得</span>}
+              {loadingProgress >= 45 && <span>✓ AIが店舗を分析</span>}
+              {loadingProgress >= 65 && <span>✓ おすすめ店舗を選定</span>}
+              {loadingProgress >= 85 && <span>✓ 動画・画像を並列取得</span>}
               {loadingProgress >= 95 && <span>✓ 結果を整理</span>}
             </div>
           </div>

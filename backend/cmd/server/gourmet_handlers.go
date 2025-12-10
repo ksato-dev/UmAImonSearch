@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/logbii/hack1_sato/backend/google"
 	"github.com/logbii/hack1_sato/backend/vertexai"
@@ -120,11 +121,13 @@ func handleGetMoodTree(w http.ResponseWriter, r *http.Request) {
 
 // MoodPathSearchRequest はワードパス検索のリクエスト
 type MoodPathSearchRequest struct {
-	MoodPath []string `json:"moodPath"`
-	Lat      float64  `json:"lat"`
-	Lng      float64  `json:"lng"`
-	Address  string   `json:"address"`
-	Count    int      `json:"count"`
+	MoodPath            []string `json:"moodPath"`
+	Lat                 float64  `json:"lat"`
+	Lng                 float64  `json:"lng"`
+	Address             string   `json:"address"`
+	Count               int      `json:"count"`
+	ConfidenceThreshold int      `json:"confidenceThreshold"` // AI自信度の閾値（0-100）、0の場合はデフォルト70
+	EnableVideoSearch   *bool    `json:"enableVideoSearch"`   // nil=デフォルト(true), true=有効, false=無効
 }
 
 // handleSearchByMoodPath はワードパスで店舗を検索する
@@ -256,17 +259,9 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if geminiAPIKey == "" {
-		log.Println("[ワードパス検索] GEMINI_API_KEYが設定されていません。検索結果をそのまま返します")
-		recommendedPlaces := make([]RecommendedPlace, 0)
-		for i := 0; i < minInt(len(result.Places), maxRecommendations); i++ {
-			recommendedPlaces = append(recommendedPlaces, RecommendedPlace{
-				Place:  result.Places[i],
-				Reason: "AI分析が利用できませんでした",
-			})
-		}
-		json.NewEncoder(w).Encode(RecommendPlacesResponse{
-			RecommendedPlaces: recommendedPlaces,
-		})
+		log.Println("[ワードパス検索] GEMINI_API_KEYが設定されていません")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "AI分析機能が利用できません。GEMINI_API_KEYを設定してください"})
 		return
 	}
 
@@ -310,6 +305,7 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
   "recommendedPlaces": [
     {
       "index": 1,
+      "confidence": 85,
       "reason": "おすすめ理由を1-2文で簡潔に説明"
     }
   ],
@@ -317,26 +313,24 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 }
 
 注意事項：
-- recommendedPlacesは%d件作成してください（必ず%d件返してください）
+- recommendedPlacesは最大%d件作成してください
 - indexは上記の店舗リストの番号（1から始まる、最大%dまで）
+- confidenceはおすすめの自信度（0-100の整数）を指定してください
+  - 90-100: ユーザーの気分に非常によく合致する
+  - 70-89: ユーザーの気分に合致する
+  - 50-69: ある程度合致するが確信が持てない
+  - 0-49: あまり合致しない（この店舗は含めないでください）
 - ユーザーの気分（ワードパス）に最も合致する店舗を優先的に選んでください
 - 評価が高い店舗やレビュー数が多い店舗も考慮してください
-- 必ず有効なJSONを返してください（コメントや追加の説明は不要）`, moodDescription, placesInfo.String(), maxRecommendations, maxRecommendations, maxPlacesForGemini)
+- 自信度が低い店舗は無理に含めないでください（件数が少なくても構いません）
+- 必ず有効なJSONを返してください（コメントや追加の説明は不要）`, moodDescription, placesInfo.String(), maxRecommendations, maxPlacesForGemini)
 
 	ctx := context.Background()
 	responseText, err := geminiClient.GenerateText(ctx, prompt)
 	if err != nil {
-		log.Printf("[ワードパス検索] Gemini APIエラー: %v。検索結果をそのまま返します", err)
-		recommendedPlaces := make([]RecommendedPlace, 0)
-		for i := 0; i < minInt(len(result.Places), maxRecommendations); i++ {
-			recommendedPlaces = append(recommendedPlaces, RecommendedPlace{
-				Place:  result.Places[i],
-				Reason: "AI分析が利用できませんでした",
-			})
-		}
-		json.NewEncoder(w).Encode(RecommendPlacesResponse{
-			RecommendedPlaces: recommendedPlaces,
-		})
+		log.Printf("[ワードパス検索] Gemini APIエラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "AI分析中にエラーが発生しました。しばらく待ってから再度お試しください"})
 		return
 	}
 
@@ -358,34 +352,40 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 
 	type GeminiRecommendResponse struct {
 		RecommendedPlaces []struct {
-			Index  int    `json:"index"`
-			Reason string `json:"reason"`
+			Index      int    `json:"index"`
+			Confidence int    `json:"confidence"`
+			Reason     string `json:"reason"`
 		} `json:"recommendedPlaces"`
 		Analysis string `json:"analysis"`
 	}
 
 	var geminiResp GeminiRecommendResponse
 	if err := json.Unmarshal([]byte(responseText), &geminiResp); err != nil {
-		log.Printf("[ワードパス検索] JSONパースエラー: %v。検索結果をそのまま返します", err)
-		recommendedPlaces := make([]RecommendedPlace, 0)
-		for i := 0; i < minInt(len(result.Places), maxRecommendations); i++ {
-			recommendedPlaces = append(recommendedPlaces, RecommendedPlace{
-				Place:  result.Places[i],
-				Reason: "AI分析が利用できませんでした",
-			})
-		}
-		json.NewEncoder(w).Encode(RecommendPlacesResponse{
-			RecommendedPlaces: recommendedPlaces,
-		})
+		log.Printf("[ワードパス検索] JSONパースエラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "AI応答の解析に失敗しました。再度お試しください"})
 		return
 	}
 
-	// おすすめ店舗を抽出
+	// おすすめ店舗を抽出（自信度フィルタリング）
+	// confidenceThresholdが0または未指定の場合はデフォルト70
+	confidenceThreshold := req.ConfidenceThreshold
+	if confidenceThreshold <= 0 {
+		confidenceThreshold = 70
+	}
+	log.Printf("[ワードパス検索] 自信度閾値: %d%%", confidenceThreshold)
 	recommendedPlaces := make([]RecommendedPlace, 0)
 	usedIndices := make(map[int]bool)
+	filteredCount := 0
 	for _, rec := range geminiResp.RecommendedPlaces {
 		index := rec.Index - 1
 		if index >= 0 && index < len(result.Places) && !usedIndices[index] {
+			// 自信度が閾値未満の店舗はフィルタリング
+			if rec.Confidence < confidenceThreshold {
+				log.Printf("[ワードパス検索] 自信度が低いためフィルタ: %s (confidence: %d < %d)", result.Places[index].DisplayName.Text, rec.Confidence, confidenceThreshold)
+				filteredCount++
+				continue
+			}
 			recommendedPlaces = append(recommendedPlaces, RecommendedPlace{
 				Place:  result.Places[index],
 				Reason: rec.Reason,
@@ -393,59 +393,101 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 			usedIndices[index] = true
 		}
 	}
+	if filteredCount > 0 {
+		log.Printf("[ワードパス検索] 自信度が低い店舗を%d件フィルタしました", filteredCount)
+	}
 
 	if len(recommendedPlaces) == 0 {
-		log.Printf("[ワードパス検索] おすすめ店舗が取得できませんでした。検索結果をそのまま返します")
-		for i := 0; i < minInt(len(result.Places), maxRecommendations); i++ {
-			recommendedPlaces = append(recommendedPlaces, RecommendedPlace{
-				Place:  result.Places[i],
-				Reason: "おすすめ理由が取得できませんでした",
-			})
-		}
+		log.Printf("[ワードパス検索] AIがおすすめ店舗を選定できませんでした")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(RecommendPlacesResponse{
+			RecommendedPlaces: []RecommendedPlace{},
+			Analysis:          "条件に合うおすすめ店舗を選定できませんでした。検索条件を変更して再度お試しください",
+		})
+		return
 	}
 
 	log.Printf("[ワードパス検索] %d件のおすすめ店舗を生成", len(recommendedPlaces))
 
-	// YouTube動画を検索して追加（複数動画対応）
+	// YouTube動画検索と画像URL生成を同時並列で実行
+	var mainWg sync.WaitGroup
+
+	// YouTube動画を検索して追加（並列処理）
+	// enableVideoSearchがnilの場合はデフォルトでtrue（有効）
+	enableVideoSearch := req.EnableVideoSearch == nil || *req.EnableVideoSearch
 	youtubeAPIKey := os.Getenv("YOUTUBE_API_KEY")
-	if youtubeAPIKey != "" {
-		youtubeClient := youtube.NewClient(youtubeAPIKey)
-		for i := range recommendedPlaces {
-			place := recommendedPlaces[i].Place
-			// 店舗タイプを取得
-			storeType := ""
-			if place.PrimaryTypeDisplayName.Text != "" {
-				storeType = place.PrimaryTypeDisplayName.Text
-			} else if place.PrimaryType != "" {
-				storeType = getTypeDisplayName(place.PrimaryType)
+	if enableVideoSearch && youtubeAPIKey != "" {
+		mainWg.Add(1)
+		go func() {
+			defer mainWg.Done()
+			youtubeClient := youtube.NewClient(youtubeAPIKey)
+			
+			// 各店舗の動画検索を並列実行
+			var videoWg sync.WaitGroup
+			semaphore := make(chan struct{}, 5) // 最大5並列
+			var mu sync.Mutex
+			
+			for i := range recommendedPlaces {
+				videoWg.Add(1)
+				go func(idx int) {
+					defer videoWg.Done()
+					
+					// セマフォを取得（並列数を制限）
+					semaphore <- struct{}{}
+					defer func() { <-semaphore }()
+					
+					place := recommendedPlaces[idx].Place
+					// 店舗タイプを取得
+					storeType := ""
+					if place.PrimaryTypeDisplayName.Text != "" {
+						storeType = place.PrimaryTypeDisplayName.Text
+					} else if place.PrimaryType != "" {
+						storeType = getTypeDisplayName(place.PrimaryType)
+					}
+					
+					videos, err := youtubeClient.SearchRestaurantVideos(place.DisplayName.Text, storeType, areaName, 3)
+					if err != nil {
+						log.Printf("[YouTube検索] %s の動画検索エラー: %v", place.DisplayName.Text, err)
+						return
+					}
+					if len(videos) > 0 {
+						mu.Lock()
+						recommendedPlaces[idx].Videos = videos
+						mu.Unlock()
+						log.Printf("[YouTube検索] %s の動画を%d件取得", place.DisplayName.Text, len(videos))
+					}
+				}(i)
 			}
 			
-			videos, err := youtubeClient.SearchRestaurantVideos(place.DisplayName.Text, storeType, areaName, 3)
-			if err != nil {
-				log.Printf("[YouTube検索] %s の動画検索エラー: %v", place.DisplayName.Text, err)
-				continue
-			}
-			if len(videos) > 0 {
-				recommendedPlaces[i].Videos = videos
-				log.Printf("[YouTube検索] %s の動画を%d件取得", place.DisplayName.Text, len(videos))
-			}
-		}
+			videoWg.Wait()
+			log.Printf("[YouTube検索] 全店舗の動画検索完了")
+		}()
+	} else if !enableVideoSearch {
+		log.Println("[YouTube検索] 動画検索が無効化されています。スキップします")
 	} else {
 		log.Println("[YouTube検索] YOUTUBE_API_KEYが設定されていません。動画検索をスキップします")
 	}
 
-	// 画像URLを生成して追加
+	// 画像URLを生成して追加（並列処理）
 	placesAPIKey := os.Getenv("GOOGLE_PLACES_API_KEY")
 	if placesAPIKey != "" {
-		for i := range recommendedPlaces {
-			place := &recommendedPlaces[i].Place
-			for j := range place.Photos {
-				if place.Photos[j].Name != "" {
-					place.Photos[j].URL = fmt.Sprintf("https://places.googleapis.com/v1/%s/media?maxWidthPx=800&key=%s", place.Photos[j].Name, placesAPIKey)
+		mainWg.Add(1)
+		go func() {
+			defer mainWg.Done()
+			for i := range recommendedPlaces {
+				place := &recommendedPlaces[i].Place
+				for j := range place.Photos {
+					if place.Photos[j].Name != "" {
+						place.Photos[j].URL = fmt.Sprintf("https://places.googleapis.com/v1/%s/media?maxWidthPx=800&key=%s", place.Photos[j].Name, placesAPIKey)
+					}
 				}
 			}
-		}
+			log.Printf("[画像URL生成] 全店舗の画像URL生成完了")
+		}()
 	}
+
+	// YouTube検索と画像URL生成の両方が完了するまで待機
+	mainWg.Wait()
 
 	json.NewEncoder(w).Encode(RecommendPlacesResponse{
 		RecommendedPlaces: recommendedPlaces,

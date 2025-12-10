@@ -140,6 +140,7 @@ function TreeNodeItem({
   onUpdate,
   onDelete,
   onAddChild,
+  onAddSibling,
   expandedNodes,
   toggleExpanded
 }: {
@@ -148,6 +149,7 @@ function TreeNodeItem({
   onUpdate: (id: string, name: string) => void
   onDelete: (id: string) => void
   onAddChild: (parentId: string) => void
+  onAddSibling: (nodeId: string) => void
   expandedNodes: Set<string>
   toggleExpanded: (id: string) => void
 }) {
@@ -217,6 +219,13 @@ function TreeNodeItem({
             ➕
           </button>
           <button
+            className="action-btn sibling-btn"
+            onClick={() => onAddSibling(node._id)}
+            title="同階層にノードを追加"
+          >
+            ↪️
+          </button>
+          <button
             className="action-btn delete-btn"
             onClick={() => onDelete(node._id)}
             title="削除"
@@ -236,6 +245,7 @@ function TreeNodeItem({
               onUpdate={onUpdate}
               onDelete={onDelete}
               onAddChild={onAddChild}
+              onAddSibling={onAddSibling}
               expandedNodes={expandedNodes}
               toggleExpanded={toggleExpanded}
             />
@@ -367,7 +377,7 @@ export default function TreeEditorPage() {
   const addChild = (parentId: string) => {
     const newNode: TreeNodeWithId = {
       _id: generateNodeId(),
-      name: '新しいノード',
+      name: '',
       children: []
     }
     
@@ -388,6 +398,47 @@ export default function TreeEditorPage() {
     
     setTreeData(addToTree(treeData))
     setExpandedNodes(prev => new Set([...prev, parentId]))
+    setHasChanges(true)
+  }
+
+  // 同階層（兄弟）ノードを追加
+  const addSibling = (nodeId: string) => {
+    const newNode: TreeNodeWithId = {
+      _id: generateNodeId(),
+      name: '',
+      children: []
+    }
+    
+    // ルートレベルかどうかチェック
+    const isRootNode = treeData.some(node => node._id === nodeId)
+    
+    if (isRootNode) {
+      // ルートレベルの場合、同じルートレベルに追加
+      const nodeIndex = treeData.findIndex(node => node._id === nodeId)
+      const newTreeData = [...treeData]
+      newTreeData.splice(nodeIndex + 1, 0, newNode)
+      setTreeData(newTreeData)
+    } else {
+      // 子ノードの場合、親を見つけてその子として追加
+      const addToParent = (nodes: TreeNodeWithId[]): TreeNodeWithId[] => {
+        return nodes.map(node => {
+          const childIndex = node.children.findIndex(child => child._id === nodeId)
+          if (childIndex !== -1) {
+            const newChildren = [...node.children]
+            newChildren.splice(childIndex + 1, 0, newNode)
+            return {
+              ...node,
+              children: newChildren
+            }
+          }
+          return {
+            ...node,
+            children: addToParent(node.children)
+          }
+        })
+      }
+      setTreeData(addToParent(treeData))
+    }
     setHasChanges(true)
   }
 
@@ -520,6 +571,7 @@ export default function TreeEditorPage() {
                   onUpdate={updateNode}
                   onDelete={deleteNode}
                   onAddChild={addChild}
+                  onAddSibling={addSibling}
                   expandedNodes={expandedNodes}
                   toggleExpanded={toggleExpanded}
                 />
@@ -962,6 +1014,10 @@ export default function TreeEditorPage() {
 
         .add-btn:hover {
           background: #d1fae5;
+        }
+
+        .sibling-btn:hover {
+          background: #fef3c7;
         }
 
         .delete-btn:hover {
