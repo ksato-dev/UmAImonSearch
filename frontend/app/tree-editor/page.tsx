@@ -282,7 +282,9 @@ export default function TreeEditorPage() {
         throw new Error('ツリーデータの取得に失敗しました')
       }
       const data = await response.json()
-      const treeWithIds = addIdsToTree(data)
+      // 「フリーワード検索履歴」カテゴリはツリーエディタに表示しない
+      const filteredData = data.filter((node: { name: string }) => node.name !== 'フリーワード検索履歴')
+      const treeWithIds = addIdsToTree(filteredData)
       setTreeData(treeWithIds)
       
       // 最大深度を計算
@@ -313,7 +315,16 @@ export default function TreeEditorPage() {
       setError('')
       setSuccess('')
       
+      // 保存前に元のデータから「フリーワード検索履歴」を取得して保持
+      const originalResponse = await fetch(`${API_URL}/api/tree`)
+      const originalData = await originalResponse.json()
+      const freewordHistory = originalData.find((node: { name: string }) => node.name === 'フリーワード検索履歴')
+      
       const dataToSave = removeIdsFromTree(treeData)
+      // 「フリーワード検索履歴」があれば追加
+      if (freewordHistory) {
+        dataToSave.push(freewordHistory)
+      }
       
       const response = await fetch(`${API_URL}/api/tree/update`, {
         method: 'PUT',
