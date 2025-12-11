@@ -6,225 +6,81 @@
                 "name": "ジャンク＆ファストフード系",
                 "children": [
                     {
-                        "name": "カリカリ・サクサク",
+                        "name": "ハンバーガー",
                         "children": [
                             {
-                                "name": "揚げ物",
-                                "children": [
-                                    {
-                                        "name": "ポテト",
-                                        "children": [
-                                            {
-                                                "name": "細いタイプ",
-                                                "children": [
-                                                    {
-                                                        "name": "シューストリングポテト",
-                                                        "children": []
-                                                    }
-                                                ]
-                                            },
-                                            {
-                                                "name": "太いタイプ",
-                                                "children": [
-                                                    {
-                                                        "name": "フライドポテト（皮付き）",
-                                                        "children": []
-                                                    }
-                                                ]
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "name": "フライドチキン",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "唐揚げ",
-                                        "children": []
-                                    }
-                                ]
+                                "name": "チーズバーガー",
+                                "children": []
                             },
                             {
-                                "name": "スナック菓子",
-                                "children": [
-                                    {
-                                        "name": "ポテトチップス（うすしお）",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "ポテトチップス（コンソメ）",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "じゃがりこ（サラダ味）",
-                                        "children": []
-                                    }
-                                ]
+                                "name": "ダブルチーズバーガー",
+                                "children": []
+                            },
+                            {
+                                "name": "ベーコンレタスバーガー",
+                                "children": []
+                            },
+                            {
+                                "name": "テリヤキバーガー",
+                                "children": []
+                            },
+                            {
+                                "name": "フィッシュバーガー",
+                                "children": []
+                            },
+                            {
+                                "name": "チキンフィレバーガー",
+                                "children": []
                             }
                         ]
                     },
                     {
-                        "name": "がっつり主食系",
+                        "name": "フライド系",
                         "children": [
                             {
-                                "name": "ハンバーガー",
-                                "children": [
-                                    {
-                                        "name": "チーズ多め",
-                                        "children": [
-                                            {
-                                                "name": "チーズバーガー",
-                                                "children": []
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "name": "ベーコン入り",
-                                        "children": [
-                                            {
-                                                "name": "ベーコンチーズバーガー",
-                                                "children": []
-                                            }
-                                        ]
-                                    }
-                                ]
+                                "name": "フライドチキン",
+                                "children": []
                             },
                             {
-                                "name": "ピザ",
-                                "children": [
-                                    {
-                                        "name": "濃い味",
-                                        "children": [
-                                            {
-                                                "name": "ペパロニピザ",
-                                                "children": []
-                                            },
-                                            {
-                                                "name": "ミート系ピザ",
-                                                "children": []
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "name": "シーフード",
-                                        "children": [
-                                            {
-                                                "name": "シーフードピザ",
-                                                "children": []
-                                            }
-                                        ]
-                                    }
-                                ]
+                                "name": "ナゲット",
+                                "children": []
                             },
                             {
-                                "name": "塩気の強いパン",
-                                "children": [
-                                    {
-                                        "name": "ベーコンエピ",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "ソーセージロール",
-                                        "children": []
-                                    }
-                                ]
-                            }
-                        ]
-                    }
-                ]
-            },
-            {
-                "name": "お酒と一緒に楽しむ系",
-                "children": [
-                    {
-                        "name": "つまみでちびちび",
-                        "children": [
-                            {
-                                "name": "塩味ナッツ",
-                                "children": [
-                                    {
-                                        "name": "ミックスナッツ",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "ピスタチオ",
-                                        "children": []
-                                    }
-                                ]
+                                "name": "ポテトフライ",
+                                "children": []
                             },
                             {
-                                "name": "乾きもの",
-                                "children": [
-                                    {
-                                        "name": "いか燻製",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "ビーフジャーキー",
-                                        "children": []
-                                    }
-                                ]
+                                "name": "オニオンリング",
+                                "children": []
                             },
                             {
-                                "name": "漬物",
-                                "children": [
-                                    {
-                                        "name": "きゅうりの浅漬け",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "たくあん",
-                                        "children": []
-                                    }
-                                ]
+                                "name": "ハッシュドポテト",
+                                "children": []
                             }
                         ]
                     },
                     {
-                        "name": "温かいおつまみ",
+                        "name": "ピザ",
                         "children": [
                             {
-                                "name": "居酒屋メニュー",
-                                "children": [
-                                    {
-                                        "name": "枝豆（塩ゆで）",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "塩だれキャベツ",
-                                        "children": []
-                                    },
-                                    {
-                                        "name": "フライドポテト（のり塩）",
-                                        "children": []
-                                    }
-                                ]
+                                "name": "ペパロニピザ",
+                                "children": []
                             },
                             {
-                                "name": "肉系おつまみ",
-                                "children": [
-                                    {
-                                        "name": "焼き鳥（塩）",
-                                        "children": [
-                                            {
-                                                "name": "ねぎま",
-                                                "children": []
-                                            },
-                                            {
-                                                "name": "もも",
-                                                "children": []
-                                            },
-                                            {
-                                                "name": "砂肝",
-                                                "children": []
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "name": "ソーセージ盛り合わせ",
-                                        "children": []
-                                    }
-                                ]
+                                "name": "マルゲリータ",
+                                "children": []
+                            },
+                            {
+                                "name": "クワトロフォルマッジ",
+                                "children": []
+                            },
+                            {
+                                "name": "ミートピザ",
+                                "children": []
+                            },
+                            {
+                                "name": "シーフードピザ",
+                                "children": []
                             }
                         ]
                     }
@@ -234,27 +90,76 @@
                 "name": "ごはんが進む系",
                 "children": [
                     {
-                        "name": "肉のおかず",
+                        "name": "肉系",
                         "children": [
                             {
-                                "name": "焼き肉",
+                                "name": "生姜焼き",
+                                "children": []
+                            },
+                            {
+                                "name": "焼肉（タレ）",
+                                "children": []
+                            },
+                            {
+                                "name": "豚キムチ",
+                                "children": []
+                            },
+                            {
+                                "name": "照り焼き",
                                 "children": []
                             },
                             {
                                 "name": "唐揚げ",
                                 "children": []
+                            },
+                            {
+                                "name": "肉野菜炒め",
+                                "children": []
+                            },
+                            {
+                                "name": "牛筋煮込み",
+                                "children": []
                             }
                         ]
                     },
                     {
-                        "name": "魚のおかず",
+                        "name": "魚系",
                         "children": [
                             {
-                                "name": "焼き魚",
+                                "name": "鯖の味噌煮",
                                 "children": []
                             },
                             {
-                                "name": "刺し身",
+                                "name": "鯖の塩焼き",
+                                "children": []
+                            },
+                            {
+                                "name": "鮭ハラス焼き",
+                                "children": []
+                            },
+                            {
+                                "name": "ブリ照り焼き",
+                                "children": []
+                            },
+                            {
+                                "name": "ししゃも",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "おかず系",
+                        "children": [
+                            {
+                                "name": "麻婆豆腐",
+                                "children": []
+                            },
+                            {
+                                "name": "肉じゃが",
+                                "children": []
+                            },
+                            {
+                                "name": "野菜炒め",
                                 "children": []
                             }
                         ]
@@ -677,7 +582,7 @@
         ]
     },
     {
-        "name": "辛いものが食べたい",
+        "name": "辛いもの",
         "children": [
             {
                 "name": "ガツンと汗をかきたい",
@@ -916,6 +821,63 @@
             },
             {
                 "name": "ラーメン",
+                "children": []
+            },
+            {
+                "name": "カレー",
+                "children": []
+            }
+        ]
+    },
+    {
+        "name": "ジャンル",
+        "children": [
+            {
+                "name": "イタリアン",
+                "children": []
+            },
+            {
+                "name": "和食",
+                "children": []
+            },
+            {
+                "name": "中華",
+                "children": []
+            },
+            {
+                "name": "アメリカン",
+                "children": []
+            },
+            {
+                "name": "メキシカン",
+                "children": []
+            },
+            {
+                "name": "フレンチ",
+                "children": []
+            },
+            {
+                "name": "エスニック（アジアン）",
+                "children": []
+            },
+            {
+                "name": "インド・ネパール料理",
+                "children": []
+            },
+            {
+                "name": "中東料理",
+                "children": []
+            },
+            {
+                "name": "ジャンク＆ファストフード",
+                "children": []
+            },
+            {
+                "name": "韓国料理",
+                "children": []
+            },
+            {
+                "name": "スペイン料理",
                 "children": []
             }
         ]
