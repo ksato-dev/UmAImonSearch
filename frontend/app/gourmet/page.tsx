@@ -192,6 +192,7 @@ interface YouTubeVideo {
 interface RecommendedPlace {
   place: GooglePlace
   reason: string
+  confidence: number  // AI自信度（0-100）
   videos?: YouTubeVideo[]
 }
 
@@ -2503,7 +2504,20 @@ export default function GourmetSearch() {
             </div>
 
             <div className="shop-list">
-              {recommendedPlaces.map((item, index) => (
+              {recommendedPlaces.map((item, index) => {
+                // 自信度に基づくスタイルを決定
+                const isHighConfidence = item.confidence >= 90
+                const cardStyle = isHighConfidence ? {
+                  background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 50%, #fcd34d 100%)',
+                  border: '2px solid #f59e0b',
+                  boxShadow: '0 4px 16px rgba(245, 158, 11, 0.3)'
+                } : {
+                  background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
+                  border: '1px solid #fbbf24',
+                  boxShadow: 'none'
+                }
+                
+                return (
                 <div 
                   key={item.place.id} 
                   id={`place-card-${index}`}
@@ -2519,15 +2533,34 @@ export default function GourmetSearch() {
                   <div style={{
                     marginBottom: '12px',
                     padding: '12px 16px',
-                    background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
                     borderRadius: '10px',
-                    border: '1px solid #fbbf24'
+                    position: 'relative',
+                    ...cardStyle
                   }}>
+                    {/* 高自信度バッジ */}
+                    {isHighConfidence && (
+                      <div style={{
+                        position: 'absolute',
+                        top: '-8px',
+                        right: '12px',
+                        background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                        color: 'white',
+                        padding: '4px 12px',
+                        borderRadius: '12px',
+                        fontSize: '0.75rem',
+                        fontWeight: 'bold',
+                        boxShadow: '0 2px 8px rgba(245, 158, 11, 0.4)'
+                      }}>
+                        🔥 高マッチ {item.confidence}%
+                      </div>
+                    )}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                       <span style={{
                         width: '24px',
                         height: '24px',
-                        background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                        background: isHighConfidence 
+                          ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' 
+                          : 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
                         borderRadius: '50%',
                         display: 'flex',
                         alignItems: 'center',
@@ -2539,6 +2572,20 @@ export default function GourmetSearch() {
                       <span style={{ fontWeight: '600', color: '#92400e', fontSize: '0.9rem' }}>
                         おすすめ理由
                       </span>
+                      {/* 通常自信度のバッジ */}
+                      {!isHighConfidence && (
+                        <span style={{
+                          marginLeft: 'auto',
+                          background: 'rgba(146, 64, 14, 0.1)',
+                          color: '#92400e',
+                          padding: '2px 8px',
+                          borderRadius: '8px',
+                          fontSize: '0.7rem',
+                          fontWeight: '600'
+                        }}>
+                          マッチ度 {item.confidence}%
+                        </span>
+                      )}
                     </div>
                     <p style={{ margin: 0, fontSize: '0.85rem', color: '#78350f', lineHeight: '1.5' }}>
                       {item.reason}
@@ -2556,7 +2603,7 @@ export default function GourmetSearch() {
                     onFocusMap={focusMapOnPlace}
                   />
                 </div>
-              ))}
+              )})}
             </div>
           </>
         )}

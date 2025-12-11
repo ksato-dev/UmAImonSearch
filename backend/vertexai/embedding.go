@@ -37,6 +37,11 @@ func (c *EmbeddingClient) SetTargetDimensions(dims int) {
 	c.targetDims = dims
 }
 
+// GetTargetDimensions は現在の目標次元数を取得
+func (c *EmbeddingClient) GetTargetDimensions() int {
+	return c.targetDims
+}
+
 // EmbeddingRequest はエンベディングリクエスト
 type EmbeddingRequest struct {
 	Instances []Instance `json:"instances"`

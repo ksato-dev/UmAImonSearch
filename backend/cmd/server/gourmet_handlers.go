@@ -26,9 +26,10 @@ type MoodTreeNode struct {
 
 // RecommendedPlace はおすすめ店舗と理由
 type RecommendedPlace struct {
-	Place  google.Place    `json:"place"`
-	Reason string          `json:"reason"`
-	Videos []youtube.Video `json:"videos,omitempty"`
+	Place      google.Place    `json:"place"`
+	Reason     string          `json:"reason"`
+	Confidence int             `json:"confidence"` // AI自信度（0-100）
+	Videos     []youtube.Video `json:"videos,omitempty"`
 }
 
 // RecommendPlacesResponse はおすすめ店舗のレスポンス
@@ -387,8 +388,9 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			recommendedPlaces = append(recommendedPlaces, RecommendedPlace{
-				Place:  result.Places[index],
-				Reason: rec.Reason,
+				Place:      result.Places[index],
+				Reason:     rec.Reason,
+				Confidence: rec.Confidence,
 			})
 			usedIndices[index] = true
 		}

@@ -134,6 +134,7 @@ POST /api/gourmet/search-by-mood-path
         "rating": 4.5
       },
       "reason": "おすすめ理由",
+      "confidence": 85,
       "videos": [
         {
           "videoId": "xxx",
@@ -145,6 +146,11 @@ POST /api/gourmet/search-by-mood-path
   ],
   "analysis": "全体の分析"
 }
+```
+
+| レスポンスフィールド | 説明 |
+|---------------------|------|
+| `confidence` | AIの自信度スコア（0-100）。90以上は高マッチとしてフロントエンドで強調表示 |
 ```
 
 ### Google Places テキスト検索
