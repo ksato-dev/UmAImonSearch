@@ -574,10 +574,6 @@
                         ]
                     }
                 ]
-            },
-            {
-                "name": "ヘルシー系しょっぱさ",
-                "children": []
             }
         ]
     },
@@ -587,71 +583,1254 @@
             {
                 "name": "鍋・スープ系",
                 "children": [
-                    { "name": "キムチチゲ", "children": [] },
-                    { "name": "スンドゥブ", "children": [] },
-                    { "name": "トムヤムクン", "children": [] },
-                    { "name": "火鍋", "children": [] },
-                    { "name": "プデチゲ", "children": [] }
+                    {
+                        "name": "キムチチゲ",
+                        "children": []
+                    },
+                    {
+                        "name": "スンドゥブ",
+                        "children": []
+                    },
+                    {
+                        "name": "トムヤムクン",
+                        "children": []
+                    },
+                    {
+                        "name": "火鍋",
+                        "children": []
+                    },
+                    {
+                        "name": "プデチゲ",
+                        "children": []
+                    }
                 ]
             },
             {
                 "name": "カレー系",
                 "children": [
-                    { "name": "グリーンカレー", "children": [] },
-                    { "name": "レッドカレー", "children": [] },
-                    { "name": "辛口チキンカレー", "children": [] },
-                    { "name": "キーマカレー（辛口）", "children": [] },
-                    { "name": "マトンカレー（辛）", "children": [] }
+                    {
+                        "name": "グリーンカレー",
+                        "children": []
+                    },
+                    {
+                        "name": "レッドカレー",
+                        "children": []
+                    },
+                    {
+                        "name": "辛口チキンカレー",
+                        "children": []
+                    },
+                    {
+                        "name": "キーマカレー（辛口）",
+                        "children": []
+                    },
+                    {
+                        "name": "マトンカレー（辛）",
+                        "children": []
+                    }
                 ]
             },
             {
                 "name": "麺類（辛い）",
                 "children": [
-                    { "name": "担々麺", "children": [] },
-                    { "name": "麻辣麺", "children": [] },
-                    { "name": "辛味噌ラーメン", "children": [] },
-                    { "name": "台湾まぜそば（辛）", "children": [] },
-                    { "name": "トムヤムヌードル", "children": [] }
+                    {
+                        "name": "担々麺",
+                        "children": []
+                    },
+                    {
+                        "name": "麻辣麺",
+                        "children": []
+                    },
+                    {
+                        "name": "辛味噌ラーメン",
+                        "children": []
+                    },
+                    {
+                        "name": "台湾まぜそば（辛）",
+                        "children": []
+                    },
+                    {
+                        "name": "トムヤムヌードル",
+                        "children": []
+                    }
                 ]
             },
             {
                 "name": "炒め物（辛い）",
                 "children": [
-                    { "name": "豚キムチ（辛）", "children": [] },
-                    { "name": "ガパオ（辛口）", "children": [] },
-                    { "name": "回鍋肉（辛口）", "children": [] },
-                    { "name": "ラクサ炒め", "children": [] },
-                    { "name": "辣子鶏（ラーズージー）", "children": [] }
+                    {
+                        "name": "豚キムチ（辛）",
+                        "children": []
+                    },
+                    {
+                        "name": "ガパオ（辛口）",
+                        "children": []
+                    },
+                    {
+                        "name": "回鍋肉（辛口）",
+                        "children": []
+                    },
+                    {
+                        "name": "ラクサ炒め",
+                        "children": []
+                    },
+                    {
+                        "name": "辣子鶏（ラーズージー）",
+                        "children": []
+                    }
                 ]
             },
             {
                 "name": "揚げ物（辛い）",
                 "children": [
-                    { "name": "ヤンニョムチキン（辛口）", "children": [] },
-                    { "name": "スパイシーチキン", "children": [] },
-                    { "name": "辛口唐揚げ", "children": [] },
-                    { "name": "ハバネロチップス", "children": [] },
-                    { "name": "チリポテト", "children": [] }
+                    {
+                        "name": "ヤンニョムチキン（辛口）",
+                        "children": []
+                    },
+                    {
+                        "name": "スパイシーチキン",
+                        "children": []
+                    },
+                    {
+                        "name": "辛口唐揚げ",
+                        "children": []
+                    },
+                    {
+                        "name": "ハバネロチップス",
+                        "children": []
+                    },
+                    {
+                        "name": "チリポテト",
+                        "children": []
+                    }
                 ]
             },
             {
                 "name": "ごはん系（辛い）",
                 "children": [
-                    { "name": "ビビンバ（辛）", "children": [] },
-                    { "name": "麻辣炒飯", "children": [] },
-                    { "name": "チリコンカン丼", "children": [] },
-                    { "name": "ビリヤニ（スパイシー）", "children": [] },
-                    { "name": "タコライス（辛）", "children": [] }
+                    {
+                        "name": "ビビンバ（辛）",
+                        "children": []
+                    },
+                    {
+                        "name": "麻辣炒飯",
+                        "children": []
+                    },
+                    {
+                        "name": "チリコンカン丼",
+                        "children": []
+                    },
+                    {
+                        "name": "ビリヤニ（スパイシー）",
+                        "children": []
+                    },
+                    {
+                        "name": "タコライス（辛）",
+                        "children": []
+                    }
                 ]
             },
             {
                 "name": "サイド・おつまみ系",
                 "children": [
-                    { "name": "トッポギ（辛）", "children": [] },
-                    { "name": "ハラペーニョナチョス", "children": [] },
-                    { "name": "キムチ", "children": [] },
-                    { "name": "辛子高菜", "children": [] },
-                    { "name": "サルサチキン", "children": [] }
+                    {
+                        "name": "トッポギ（辛）",
+                        "children": []
+                    },
+                    {
+                        "name": "ハラペーニョナチョス",
+                        "children": []
+                    },
+                    {
+                        "name": "キムチ",
+                        "children": []
+                    },
+                    {
+                        "name": "辛子高菜",
+                        "children": []
+                    },
+                    {
+                        "name": "サルサチキン",
+                        "children": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "name": "ジャンル",
+        "children": [
+            {
+                "name": "イタリアン",
+                "children": [
+                    {
+                        "name": "ピザ",
+                        "children": []
+                    },
+                    {
+                        "name": "パスタ",
+                        "children": []
+                    },
+                    {
+                        "name": "リゾット",
+                        "children": []
+                    },
+                    {
+                        "name": "ラザニア",
+                        "children": []
+                    },
+                    {
+                        "name": "ティラミス（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "ジェラート（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "和食",
+                "children": [
+                    {
+                        "name": "寿司",
+                        "children": []
+                    },
+                    {
+                        "name": "天ぷら",
+                        "children": []
+                    },
+                    {
+                        "name": "丼もの",
+                        "children": []
+                    },
+                    {
+                        "name": "定食",
+                        "children": []
+                    },
+                    {
+                        "name": "みたらし団子（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "大福（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "あんみつ（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "中華",
+                "children": [
+                    {
+                        "name": "ラーメン",
+                        "children": []
+                    },
+                    {
+                        "name": "麻婆豆腐",
+                        "children": []
+                    },
+                    {
+                        "name": "炒飯",
+                        "children": []
+                    },
+                    {
+                        "name": "餃子",
+                        "children": []
+                    },
+                    {
+                        "name": "杏仁豆腐（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "ごま団子（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "韓国料理",
+                "children": [
+                    {
+                        "name": "ビビンバ",
+                        "children": []
+                    },
+                    {
+                        "name": "スンドゥブ",
+                        "children": []
+                    },
+                    {
+                        "name": "プルコギ",
+                        "children": []
+                    },
+                    {
+                        "name": "ヤンニョムチキン",
+                        "children": []
+                    },
+                    {
+                        "name": "ホットク（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "韓国かき氷（ピンス）（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "アメリカン",
+                "children": [
+                    {
+                        "name": "ハンバーガー",
+                        "children": []
+                    },
+                    {
+                        "name": "BBQ",
+                        "children": []
+                    },
+                    {
+                        "name": "ステーキ",
+                        "children": []
+                    },
+                    {
+                        "name": "フライドチキン",
+                        "children": []
+                    },
+                    {
+                        "name": "チーズケーキ（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "アップルパイ（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "メキシカン",
+                "children": [
+                    {
+                        "name": "タコス",
+                        "children": []
+                    },
+                    {
+                        "name": "ブリトー",
+                        "children": []
+                    },
+                    {
+                        "name": "ケサディーヤ",
+                        "children": []
+                    },
+                    {
+                        "name": "ナチョス",
+                        "children": []
+                    },
+                    {
+                        "name": "チュロス（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "フレンチ",
+                "children": [
+                    {
+                        "name": "キッシュ",
+                        "children": []
+                    },
+                    {
+                        "name": "ビーフシチュー",
+                        "children": []
+                    },
+                    {
+                        "name": "ガレット",
+                        "children": []
+                    },
+                    {
+                        "name": "ラタトゥイユ",
+                        "children": []
+                    },
+                    {
+                        "name": "クレームブリュレ（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "タルト（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "スペイン料理",
+                "children": [
+                    {
+                        "name": "パエリア",
+                        "children": []
+                    },
+                    {
+                        "name": "タパス",
+                        "children": []
+                    },
+                    {
+                        "name": "生ハム",
+                        "children": []
+                    },
+                    {
+                        "name": "トルティージャ",
+                        "children": []
+                    },
+                    {
+                        "name": "チュロス（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "カタラーナ（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "エスニック（アジアン）",
+                "children": [
+                    {
+                        "name": "ガパオ",
+                        "children": []
+                    },
+                    {
+                        "name": "パッタイ",
+                        "children": []
+                    },
+                    {
+                        "name": "グリーンカレー",
+                        "children": []
+                    },
+                    {
+                        "name": "フォー",
+                        "children": []
+                    },
+                    {
+                        "name": "マンゴープリン（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "ココナッツミルクぜんざい（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "インド・ネパール料理",
+                "children": [
+                    {
+                        "name": "カレー",
+                        "children": []
+                    },
+                    {
+                        "name": "タンドリーチキン",
+                        "children": []
+                    },
+                    {
+                        "name": "ビリヤニ",
+                        "children": []
+                    },
+                    {
+                        "name": "ナン",
+                        "children": []
+                    },
+                    {
+                        "name": "グラブジャムン（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "ラッシー（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "中東料理",
+                "children": [
+                    {
+                        "name": "ケバブ",
+                        "children": []
+                    },
+                    {
+                        "name": "ファラフェル",
+                        "children": []
+                    },
+                    {
+                        "name": "シャワルマ",
+                        "children": []
+                    },
+                    {
+                        "name": "フムス",
+                        "children": []
+                    },
+                    {
+                        "name": "バクラヴァ（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "バスブーサ（甘）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "ジャンク＆ファストフード",
+                "children": [
+                    {
+                        "name": "ハンバーガー",
+                        "children": []
+                    },
+                    {
+                        "name": "フライド系",
+                        "children": []
+                    },
+                    {
+                        "name": "ピザ",
+                        "children": []
+                    },
+                    {
+                        "name": "ホットドッグ",
+                        "children": []
+                    },
+                    {
+                        "name": "ケバブ",
+                        "children": []
+                    },
+                    {
+                        "name": "アイスクリーム（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "シェイク（甘）",
+                        "children": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "name": "甘い物",
+        "children": [
+            {
+                "name": "洋菓子",
+                "children": [
+                    {
+                        "name": "ケーキ",
+                        "children": [
+                            {
+                                "name": "ショートケーキ",
+                                "children": []
+                            },
+                            {
+                                "name": "ガトーショコラ",
+                                "children": []
+                            },
+                            {
+                                "name": "チーズケーキ",
+                                "children": []
+                            },
+                            {
+                                "name": "ティラミス",
+                                "children": []
+                            },
+                            {
+                                "name": "タルト（フルーツ）",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "プリン・ムース",
+                        "children": [
+                            {
+                                "name": "プリン",
+                                "children": []
+                            },
+                            {
+                                "name": "クレームブリュレ",
+                                "children": []
+                            },
+                            {
+                                "name": "チョコムース",
+                                "children": []
+                            },
+                            {
+                                "name": "レアチーズムース",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "洋風焼き菓子",
+                        "children": [
+                            {
+                                "name": "クッキー",
+                                "children": []
+                            },
+                            {
+                                "name": "マドレーヌ",
+                                "children": []
+                            },
+                            {
+                                "name": "フィナンシェ",
+                                "children": []
+                            },
+                            {
+                                "name": "パウンドケーキ",
+                                "children": []
+                            },
+                            {
+                                "name": "スコーン",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "和菓子",
+                "children": [
+                    {
+                        "name": "餅・団子",
+                        "children": [
+                            {
+                                "name": "みたらし団子",
+                                "children": []
+                            },
+                            {
+                                "name": "あん団子",
+                                "children": []
+                            },
+                            {
+                                "name": "大福",
+                                "children": []
+                            },
+                            {
+                                "name": "草餅",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "冷たい和スイーツ",
+                        "children": [
+                            {
+                                "name": "ゼリー（和）",
+                                "children": []
+                            },
+                            {
+                                "name": "あんみつ",
+                                "children": []
+                            },
+                            {
+                                "name": "ところてん（甘）",
+                                "children": []
+                            },
+                            {
+                                "name": "水ようかん",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "和焼き菓子",
+                        "children": [
+                            {
+                                "name": "どら焼き",
+                                "children": []
+                            },
+                            {
+                                "name": "たい焼き",
+                                "children": []
+                            },
+                            {
+                                "name": "今川焼き",
+                                "children": []
+                            },
+                            {
+                                "name": "かりんとう",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "アジアンスイーツ",
+                "children": [
+                    {
+                        "name": "東南アジア",
+                        "children": [
+                            {
+                                "name": "マンゴープリン",
+                                "children": []
+                            },
+                            {
+                                "name": "ココナッツミルクゼリー",
+                                "children": []
+                            },
+                            {
+                                "name": "タピオカミルク",
+                                "children": []
+                            },
+                            {
+                                "name": "杏仁豆腐（甘）",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "韓国系",
+                        "children": [
+                            {
+                                "name": "ピンス（かき氷）",
+                                "children": []
+                            },
+                            {
+                                "name": "ホットク（甘）",
+                                "children": []
+                            },
+                            {
+                                "name": "インジョルミトースト（甘）",
+                                "children": []
+                            },
+                            {
+                                "name": "韓国ドーナツ",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "冷たいスイーツ",
+                "children": [
+                    {
+                        "name": "アイスクリーム",
+                        "children": [
+                            {
+                                "name": "バニラアイス",
+                                "children": []
+                            },
+                            {
+                                "name": "チョコアイス",
+                                "children": []
+                            },
+                            {
+                                "name": "抹茶アイス",
+                                "children": []
+                            },
+                            {
+                                "name": "ジェラート（各種）",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "かき氷",
+                        "children": [
+                            {
+                                "name": "いちご",
+                                "children": []
+                            },
+                            {
+                                "name": "宇治金時",
+                                "children": []
+                            },
+                            {
+                                "name": "レモン",
+                                "children": []
+                            },
+                            {
+                                "name": "マンゴー",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "焼き立て・パン系スイーツ",
+                "children": [
+                    {
+                        "name": "菓子パン",
+                        "children": [
+                            {
+                                "name": "メロンパン",
+                                "children": []
+                            },
+                            {
+                                "name": "クリームパン",
+                                "children": []
+                            },
+                            {
+                                "name": "あんぱん",
+                                "children": []
+                            },
+                            {
+                                "name": "デニッシュ",
+                                "children": []
+                            }
+                        ]
+                    },
+                    {
+                        "name": "トースト系",
+                        "children": [
+                            {
+                                "name": "シナモントースト",
+                                "children": []
+                            },
+                            {
+                                "name": "はちみつバタートースト",
+                                "children": []
+                            },
+                            {
+                                "name": "小倉バタートースト",
+                                "children": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "ドリンクスイーツ",
+                "children": [
+                    {
+                        "name": "シェイク",
+                        "children": []
+                    },
+                    {
+                        "name": "フラッペ",
+                        "children": []
+                    },
+                    {
+                        "name": "タピオカドリンク（甘）",
+                        "children": []
+                    },
+                    {
+                        "name": "ココア",
+                        "children": []
+                    },
+                    {
+                        "name": "甘いラテ",
+                        "children": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "name": "酸っぱいもの",
+        "children": [
+            {
+                "name": "サラダ・和え物",
+                "children": [
+                    {
+                        "name": "シーザーサラダ（レモン強め）",
+                        "children": []
+                    },
+                    {
+                        "name": "ギリシャサラダ",
+                        "children": []
+                    },
+                    {
+                        "name": "春雨サラダ（中華風・酢）",
+                        "children": []
+                    },
+                    {
+                        "name": "海藻サラダ（酢）",
+                        "children": []
+                    },
+                    {
+                        "name": "きゅうりの酢の物",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "漬物・ピクルス系",
+                "children": [
+                    {
+                        "name": "ピクルス（洋風）",
+                        "children": []
+                    },
+                    {
+                        "name": "甘酢漬け（ラッキョウ）",
+                        "children": []
+                    },
+                    {
+                        "name": "酢キャベツ",
+                        "children": []
+                    },
+                    {
+                        "name": "カブの酢漬け",
+                        "children": []
+                    },
+                    {
+                        "name": "キムチ（酸味の熟成）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "スープ・汁物",
+                "children": [
+                    {
+                        "name": "サンラータン",
+                        "children": []
+                    },
+                    {
+                        "name": "トムヤムスープ（酸味）",
+                        "children": []
+                    },
+                    {
+                        "name": "酸辣湯麺",
+                        "children": []
+                    },
+                    {
+                        "name": "レモンスープ",
+                        "children": []
+                    },
+                    {
+                        "name": "野菜のビネガースープ",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "麺類（酸味系）",
+                "children": [
+                    {
+                        "name": "冷やし中華",
+                        "children": []
+                    },
+                    {
+                        "name": "ベトナムフォー（ライム）",
+                        "children": []
+                    },
+                    {
+                        "name": "タイのレモングラス麺",
+                        "children": []
+                    },
+                    {
+                        "name": "酸辣湯麺",
+                        "children": []
+                    },
+                    {
+                        "name": "黒酢ラーメン",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "肉・魚料理（酸味）",
+                "children": [
+                    {
+                        "name": "南蛮漬け（鶏・魚）",
+                        "children": []
+                    },
+                    {
+                        "name": "スイートチリチキン（酸味）",
+                        "children": []
+                    },
+                    {
+                        "name": "レモンペッパーチキン",
+                        "children": []
+                    },
+                    {
+                        "name": "鮭の南蛮風",
+                        "children": []
+                    },
+                    {
+                        "name": "白身魚のエスカベッシュ",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "ごはん系（酸味）",
+                "children": [
+                    {
+                        "name": "寿司（酢飯）",
+                        "children": []
+                    },
+                    {
+                        "name": "チラシ寿司",
+                        "children": []
+                    },
+                    {
+                        "name": "酸辣丼",
+                        "children": []
+                    },
+                    {
+                        "name": "タイ式炒飯（ライム）",
+                        "children": []
+                    },
+                    {
+                        "name": "梅しそチャーハン",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "サイド・軽食",
+                "children": [
+                    {
+                        "name": "ポテサラ（ビネガー強め）",
+                        "children": []
+                    },
+                    {
+                        "name": "コールスロー",
+                        "children": []
+                    },
+                    {
+                        "name": "酸味ポテトフライ（ビネガー）",
+                        "children": []
+                    },
+                    {
+                        "name": "レモンチキンナゲット",
+                        "children": []
+                    },
+                    {
+                        "name": "酸味タコス（ライム）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "デザート系（酸味）",
+                "children": [
+                    {
+                        "name": "レモンタルト",
+                        "children": []
+                    },
+                    {
+                        "name": "ベリーケーキ（酸味）",
+                        "children": []
+                    },
+                    {
+                        "name": "ヨーグルトパフェ",
+                        "children": []
+                    },
+                    {
+                        "name": "フルーツポンチ（柑橘）",
+                        "children": []
+                    },
+                    {
+                        "name": "グレープフルーツゼリー",
+                        "children": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "name": "ヘルシー系",
+        "children": [
+            {
+                "name": "サラダ・野菜中心",
+                "children": [
+                    {
+                        "name": "グリーンサラダ",
+                        "children": []
+                    },
+                    {
+                        "name": "海藻サラダ",
+                        "children": []
+                    },
+                    {
+                        "name": "豆腐サラダ",
+                        "children": []
+                    },
+                    {
+                        "name": "チキンサラダ",
+                        "children": []
+                    },
+                    {
+                        "name": "バーニャカウダ（野菜中心）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "和風ヘルシー",
+                "children": [
+                    {
+                        "name": "冷やっこ",
+                        "children": []
+                    },
+                    {
+                        "name": "ひじき煮",
+                        "children": []
+                    },
+                    {
+                        "name": "切り干し大根",
+                        "children": []
+                    },
+                    {
+                        "name": "茶碗蒸し",
+                        "children": []
+                    },
+                    {
+                        "name": "白身魚の塩焼き",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "スープ・汁物",
+                "children": [
+                    {
+                        "name": "野菜スープ",
+                        "children": []
+                    },
+                    {
+                        "name": "具だくさん味噌汁",
+                        "children": []
+                    },
+                    {
+                        "name": "トマトスープ",
+                        "children": []
+                    },
+                    {
+                        "name": "コンソメスープ",
+                        "children": []
+                    },
+                    {
+                        "name": "わかめスープ",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "蒸し・茹で料理",
+                "children": [
+                    {
+                        "name": "蒸し鶏",
+                        "children": []
+                    },
+                    {
+                        "name": "温野菜",
+                        "children": []
+                    },
+                    {
+                        "name": "茹でブロッコリー",
+                        "children": []
+                    },
+                    {
+                        "name": "茶碗蒸し（低脂質）",
+                        "children": []
+                    },
+                    {
+                        "name": "白身魚の酒蒸し",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "低カロリー麺",
+                "children": [
+                    {
+                        "name": "春雨スープ",
+                        "children": []
+                    },
+                    {
+                        "name": "フォー（あっさり系）",
+                        "children": []
+                    },
+                    {
+                        "name": "蕎麦（ざる・冷やし）",
+                        "children": []
+                    },
+                    {
+                        "name": "糖質オフ麺",
+                        "children": []
+                    },
+                    {
+                        "name": "野菜麺（ズッキーニ麺）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "高タンパク料理",
+                "children": [
+                    {
+                        "name": "サラダチキン",
+                        "children": []
+                    },
+                    {
+                        "name": "豆腐ステーキ",
+                        "children": []
+                    },
+                    {
+                        "name": "グリルチキン",
+                        "children": []
+                    },
+                    {
+                        "name": "ささみの梅和え",
+                        "children": []
+                    },
+                    {
+                        "name": "蒸し豚（脂少なめ）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "主食のヘルシーアレンジ",
+                "children": [
+                    {
+                        "name": "雑穀ご飯",
+                        "children": []
+                    },
+                    {
+                        "name": "玄米",
+                        "children": []
+                    },
+                    {
+                        "name": "オートミールご飯",
+                        "children": []
+                    },
+                    {
+                        "name": "豆腐丼（ヘルシー丼）",
+                        "children": []
+                    },
+                    {
+                        "name": "野菜炒め丼（油少なめ）",
+                        "children": []
+                    }
+                ]
+            },
+            {
+                "name": "軽食・スナック",
+                "children": [
+                    {
+                        "name": "プロテインバー（低糖質）",
+                        "children": []
+                    },
+                    {
+                        "name": "ナッツ",
+                        "children": []
+                    },
+                    {
+                        "name": "ヨーグルト（無糖）",
+                        "children": []
+                    },
+                    {
+                        "name": "フルーツ盛り",
+                        "children": []
+                    },
+                    {
+                        "name": "オートミールクッキー（低脂質）",
+                        "children": []
+                    }
                 ]
             }
         ]
@@ -674,144 +1853,6 @@
             {
                 "name": "カレー",
                 "children": []
-            }
-        ]
-    },
-    {
-        "name": "ジャンル",
-        "children": [
-            {
-                "name": "イタリアン",
-                "children": [
-                    { "name": "ピザ", "children": [] },
-                    { "name": "パスタ", "children": [] },
-                    { "name": "リゾット", "children": [] },
-                    { "name": "ラザニア", "children": [] },
-                    { "name": "ティラミス（甘）", "children": [] },
-                    { "name": "ジェラート（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "和食",
-                "children": [
-                    { "name": "寿司", "children": [] },
-                    { "name": "天ぷら", "children": [] },
-                    { "name": "丼もの", "children": [] },
-                    { "name": "定食", "children": [] },
-                    { "name": "みたらし団子（甘）", "children": [] },
-                    { "name": "大福（甘）", "children": [] },
-                    { "name": "あんみつ（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "中華",
-                "children": [
-                    { "name": "ラーメン", "children": [] },
-                    { "name": "麻婆豆腐", "children": [] },
-                    { "name": "炒飯", "children": [] },
-                    { "name": "餃子", "children": [] },
-                    { "name": "杏仁豆腐（甘）", "children": [] },
-                    { "name": "ごま団子（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "韓国料理",
-                "children": [
-                    { "name": "ビビンバ", "children": [] },
-                    { "name": "スンドゥブ", "children": [] },
-                    { "name": "プルコギ", "children": [] },
-                    { "name": "ヤンニョムチキン", "children": [] },
-                    { "name": "ホットク（甘）", "children": [] },
-                    { "name": "韓国かき氷（ピンス）（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "アメリカン",
-                "children": [
-                    { "name": "ハンバーガー", "children": [] },
-                    { "name": "BBQ", "children": [] },
-                    { "name": "ステーキ", "children": [] },
-                    { "name": "フライドチキン", "children": [] },
-                    { "name": "チーズケーキ（甘）", "children": [] },
-                    { "name": "アップルパイ（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "メキシカン",
-                "children": [
-                    { "name": "タコス", "children": [] },
-                    { "name": "ブリトー", "children": [] },
-                    { "name": "ケサディーヤ", "children": [] },
-                    { "name": "ナチョス", "children": [] },
-                    { "name": "チュロス（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "フレンチ",
-                "children": [
-                    { "name": "キッシュ", "children": [] },
-                    { "name": "ビーフシチュー", "children": [] },
-                    { "name": "ガレット", "children": [] },
-                    { "name": "ラタトゥイユ", "children": [] },
-                    { "name": "クレームブリュレ（甘）", "children": [] },
-                    { "name": "タルト（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "スペイン料理",
-                "children": [
-                    { "name": "パエリア", "children": [] },
-                    { "name": "タパス", "children": [] },
-                    { "name": "生ハム", "children": [] },
-                    { "name": "トルティージャ", "children": [] },
-                    { "name": "チュロス（甘）", "children": [] },
-                    { "name": "カタラーナ（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "エスニック（アジアン）",
-                "children": [
-                    { "name": "ガパオ", "children": [] },
-                    { "name": "パッタイ", "children": [] },
-                    { "name": "グリーンカレー", "children": [] },
-                    { "name": "フォー", "children": [] },
-                    { "name": "マンゴープリン（甘）", "children": [] },
-                    { "name": "ココナッツミルクぜんざい（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "インド・ネパール料理",
-                "children": [
-                    { "name": "カレー", "children": [] },
-                    { "name": "タンドリーチキン", "children": [] },
-                    { "name": "ビリヤニ", "children": [] },
-                    { "name": "ナン", "children": [] },
-                    { "name": "グラブジャムン（甘）", "children": [] },
-                    { "name": "ラッシー（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "中東料理",
-                "children": [
-                    { "name": "ケバブ", "children": [] },
-                    { "name": "ファラフェル", "children": [] },
-                    { "name": "シャワルマ", "children": [] },
-                    { "name": "フムス", "children": [] },
-                    { "name": "バクラヴァ（甘）", "children": [] },
-                    { "name": "バスブーサ（甘）", "children": [] }
-                ]
-            },
-            {
-                "name": "ジャンク＆ファストフード",
-                "children": [
-                    { "name": "ハンバーガー", "children": [] },
-                    { "name": "フライド系", "children": [] },
-                    { "name": "ピザ", "children": [] },
-                    { "name": "ホットドッグ", "children": [] },
-                    { "name": "ケバブ", "children": [] },
-                    { "name": "アイスクリーム（甘）", "children": [] },
-                    { "name": "シェイク（甘）", "children": [] }
-                ]
             }
         ]
     }
