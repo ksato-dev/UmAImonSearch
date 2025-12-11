@@ -15,10 +15,13 @@ Google Places API、Gemini API、YouTube Data API を統合した飲食店検索
 - 逆ジオコーディング（緯度経度 → 住所）
 - 住所からのジオコーディング
 
-### AI機能（オプション）
+### AI機能（必須）
 - Gemini API による検索クエリの最適化
 - AIによるおすすめ店舗の選定と理由生成
-- Vertex AI エンベディングによるフィルタリング
+- AI自信度による店舗フィルタリング
+
+### エンベディング機能（オプション）
+- Vertex AI エンベディングによる類似度フィルタリング
 
 ### YouTube機能（オプション）
 - 店舗名・ジャンル・エリアに基づく動画検索
@@ -45,14 +48,12 @@ Google Places API、Gemini API、YouTube Data API を統合した飲食店検索
 ```bash
 # 必須
 GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
-
-# オプション（AI機能用）
 GEMINI_API_KEY=your_gemini_api_key_here
 
 # オプション（動画機能用）
 YOUTUBE_API_KEY=your_youtube_api_key_here
 
-# または Vertex AI を使用する場合
+# オプション（Vertex AI エンベディングを使用する場合）
 # VERTEX_AI_PROJECT_ID=your_gcp_project_id
 # VERTEX_AI_LOCATION=asia-northeast1
 # VERTEX_AI_API_KEY=your_access_token
@@ -105,9 +106,21 @@ POST /api/gourmet/search-by-mood-path
   "moodPath": ["がっつり食べたい", "肉", "焼肉"],
   "lat": 35.681236,
   "lng": 139.767125,
-  "count": 5
+  "address": "",
+  "count": 5,
+  "confidenceThreshold": 70,
+  "enableVideoSearch": true
 }
 ```
+
+| パラメータ | 必須 | 説明 |
+|-----------|------|------|
+| `moodPath` | ✅ | 選択したワードのパス配列 |
+| `lat`/`lng` | ※ | 緯度経度（`address`と排他） |
+| `address` | ※ | 住所文字列（`lat`/`lng`と排他） |
+| `count` | - | 取得件数（3〜20、デフォルト10） |
+| `confidenceThreshold` | - | AI自信度の閾値（0-100、デフォルト70） |
+| `enableVideoSearch` | - | YouTube動画検索の有効/無効（デフォルトtrue） |
 
 **レスポンス:**
 ```json
@@ -149,8 +162,33 @@ GET /api/google/reverse-geocode?lat=35.681236&lng=139.767125
 ### ツリーエディタAPI
 
 ```
-GET /api/tree          # ツリーデータ取得
-PUT /api/tree/update   # ツリーデータ更新
+GET /api/tree              # ツリーデータ取得
+PUT /api/tree/update       # ツリーデータ更新
+POST /api/tree/add-freeword # フリーワード追加
+```
+
+### フリーワード追加
+
+```
+POST /api/tree/add-freeword
+```
+
+**リクエストボディ:**
+```json
+{
+  "freeword": "ラーメン二郎"
+}
+```
+
+**レスポンス:**
+```json
+{
+  "message": "フリーワードを追加しました",
+  "data": {
+    "freeword": "ラーメン二郎",
+    "category": "フリーワード検索履歴"
+  }
+}
 ```
 
 ## プロジェクト構造
@@ -182,8 +220,7 @@ backend/
 - 各店舗におすすめ理由が追加されます
 
 ### Gemini APIが設定されていない場合
-- ワードパスはルールベースで検索クエリに変換
-- 検索結果がそのまま返されます
+- エラーが返されます（Gemini APIは必須）
 
 ### YouTube APIが設定されている場合
 - おすすめ店舗ごとにYouTube動画を検索

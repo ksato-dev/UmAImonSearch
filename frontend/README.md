@@ -86,6 +86,7 @@ docker-compose up
 | `GET /api/google/reverse-geocode` | 逆ジオコーディング |
 | `GET /api/tree` | ツリーエディタ用データ取得 |
 | `PUT /api/tree/update` | ツリーデータ更新 |
+| `POST /api/tree/add-freeword` | フリーワード追加 |
 
 ## メイン検索ページ (`/gourmet`)
 

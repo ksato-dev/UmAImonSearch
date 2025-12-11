@@ -13,7 +13,7 @@
 5. 「APIとサービス」→「認証情報」→「認証情報を作成」→「APIキー」
 6. APIキーをコピー
 
-### Gemini API キー（オプション - AI機能用）
+### Gemini API キー（必須 - AI機能用）
 
 1. [Google AI Studio](https://aistudio.google.com/)にアクセス
 2. 「Get API key」をクリック
@@ -39,8 +39,6 @@ cd backend
 ```env
 # 必須
 GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
-
-# オプション（AI機能用 - 設定するとAIおすすめ機能が有効になります）
 GEMINI_API_KEY=your_gemini_api_key_here
 
 # オプション（動画機能用 - 設定すると店舗の関連動画が表示されます）
@@ -164,10 +162,10 @@ cat backend/.env    # Mac/Linux
 ### AI機能が動作しない
 
 ```
-⚠️ GEMINI_API_KEYが設定されていません。検索結果をそのまま返します
+エラー: AI分析機能が利用できません。GEMINI_API_KEYを設定してください
 ```
 
-これは警告であり、エラーではありません。Gemini APIキーを設定すると、AIおすすめ機能が有効になります。設定しない場合は、検索結果がそのまま表示されます。
+Gemini APIキーは必須です。設定されていない場合、検索がエラーになります。
 
 ### 動画が表示されない
 
