@@ -283,7 +283,9 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 			placeType = place.Types[0]
 		}
 		typeDisplay := getTypeDisplayName(placeType)
+		// place.DisplayName.Text は店舗名（例: "一蘭 渋谷店", "スターバックス コーヒー 新宿南口店"）
 		placesInfo.WriteString(fmt.Sprintf("%d. %s\n", i+1, place.DisplayName.Text))
+		// typeDisplay は店舗タイプの日本語表示名（例: "レストラン", "カフェ", "バー", "ベーカリー"）
 		placesInfo.WriteString(fmt.Sprintf("   タイプ: %s\n", typeDisplay))
 		if place.Rating > 0 {
 			placesInfo.WriteString(fmt.Sprintf("   評価: %.1f (レビュー数: %d)\n", place.Rating, place.UserRatingCount))

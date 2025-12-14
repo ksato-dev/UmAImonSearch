@@ -924,8 +924,7 @@ export default function GourmetSearch() {
 
     setShowMoodSearch(true)
     setError(null)
-    setRecommendedPlaces([])
-    setRecommendationAnalysis('')
+    // 検索結果は「検索する」ボタンを押すまでクリアしない
     fetchMoodTree()
   }
 
