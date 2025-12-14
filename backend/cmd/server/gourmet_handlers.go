@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/logbii/hack1_sato/backend/db"
 	"github.com/logbii/hack1_sato/backend/google"
 	"github.com/logbii/hack1_sato/backend/vertexai"
 	"github.com/logbii/hack1_sato/backend/youtube"
@@ -493,6 +494,9 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 	// YouTube検索と画像URL生成の両方が完了するまで待機
 	mainWg.Wait()
 
+	// 履歴を保存（非同期で行う）
+	go saveSearchHistory(req, areaName, recommendedPlaces)
+
 	json.NewEncoder(w).Encode(RecommendPlacesResponse{
 		RecommendedPlaces: recommendedPlaces,
 		Analysis:          geminiResp.Analysis,
@@ -642,4 +646,70 @@ func buildSearchQueryFromMoodPath(moodPath []string) string {
 	}
 
 	return strings.Join(keywords, " ")
+}
+
+// saveSearchHistory は検索履歴を保存する（非同期で呼び出される）
+func saveSearchHistory(req MoodPathSearchRequest, address string, places []RecommendedPlace) {
+	if !db.IsAvailable() {
+		return
+	}
+
+	// MoodPathからフリーワードを分離（暫定的に全てMoodPathとして扱う）
+	// 実際にはフロントエンドからフリーワードを別途送信する必要がある
+	history := &db.SearchHistory{
+		UserID:      db.DefaultUserID,
+		MoodPath:    req.MoodPath,
+		Freewords:   []string{},
+		Address:     address,
+		ResultCount: len(places),
+	}
+
+	if req.Lat != 0 {
+		history.LocationLat = &req.Lat
+	}
+	if req.Lng != 0 {
+		history.LocationLng = &req.Lng
+	}
+
+	if err := db.CreateSearchHistory(history); err != nil {
+		log.Printf("[履歴保存] 履歴作成エラー: %v", err)
+		return
+	}
+
+	// 各店舗を保存
+	for i, rp := range places {
+		place := &db.SearchResultPlace{
+			SearchHistoryID: history.ID,
+			PlaceID:         rp.Place.ID,
+			PlaceName:       rp.Place.DisplayName.Text,
+			PlaceAddress:    rp.Place.FormattedAddress,
+			PlaceType:       rp.Place.PrimaryType,
+			AIReason:        rp.Reason,
+			AIConfidence:    rp.Confidence,
+			RankOrder:       i + 1,
+		}
+
+		if rp.Place.Rating > 0 {
+			rating := rp.Place.Rating
+			place.PlaceRating = &rating
+		}
+		if rp.Place.UserRatingCount > 0 {
+			count := rp.Place.UserRatingCount
+			place.PlaceReviewCount = &count
+		}
+		if rp.Place.Location.Latitude != 0 {
+			lat := rp.Place.Location.Latitude
+			place.PlaceLat = &lat
+		}
+		if rp.Place.Location.Longitude != 0 {
+			lng := rp.Place.Location.Longitude
+			place.PlaceLng = &lng
+		}
+
+		if err := db.CreateSearchResultPlace(place); err != nil {
+			log.Printf("[履歴保存] 店舗保存エラー: %v", err)
+		}
+	}
+
+	log.Printf("[履歴保存] 履歴を保存しました: ID=%s, 店舗数=%d", history.ID, len(places))
 }

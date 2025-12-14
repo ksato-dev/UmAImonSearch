@@ -38,18 +38,36 @@ export default function RootLayout({
             }}>
               🍽️ うまいもんサーチ
             </a>
-            <a href="/tree-editor" style={{
-              color: 'white',
-              textDecoration: 'none',
-              fontWeight: '600',
-              padding: '8px 16px',
-              borderRadius: '6px',
-              background: 'rgba(255,255,255,0.15)',
-              transition: 'background 0.3s',
-              fontSize: '0.9rem'
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px'
             }}>
-              🌳 ツリーエディタ
-            </a>
+              <a href="/history" style={{
+                color: 'white',
+                textDecoration: 'none',
+                fontWeight: '600',
+                padding: '8px 16px',
+                borderRadius: '6px',
+                background: 'rgba(255,255,255,0.15)',
+                transition: 'background 0.3s',
+                fontSize: '0.9rem'
+              }}>
+                📜 履歴・分析
+              </a>
+              <a href="/tree-editor" style={{
+                color: 'white',
+                textDecoration: 'none',
+                fontWeight: '600',
+                padding: '8px 16px',
+                borderRadius: '6px',
+                background: 'rgba(255,255,255,0.15)',
+                transition: 'background 0.3s',
+                fontSize: '0.9rem'
+              }}>
+                🌳 ツリーエディタ
+              </a>
+            </div>
           </div>
         </nav>
         {children}

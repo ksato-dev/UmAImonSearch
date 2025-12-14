@@ -1,4 +1,25 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: umamonearch-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: umamonearch
+      POSTGRES_PASSWORD: umamonearch_pass
+      POSTGRES_DB: umamonearch
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umamonearch"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ./backend
@@ -8,11 +29,15 @@ services:
       - "8080:8080"
     environment:
       - PORT=8080
+      - DATABASE_URL=postgres://umamonearch:umamonearch_pass@postgres:5432/umamonearch?sslmode=disable
     env_file:
       - ./backend/.env
     volumes:
       - ./backend:/app
       - /app/vendor
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - app-network
@@ -41,3 +66,6 @@ services:
 networks:
   app-network:
     driver: bridge
+
+volumes:
+  postgres_data:

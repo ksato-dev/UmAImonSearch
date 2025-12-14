@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/joho/godotenv"
+	"github.com/logbii/hack1_sato/backend/db"
 	"github.com/logbii/hack1_sato/backend/google"
 	"github.com/logbii/hack1_sato/backend/vertexai"
 )
@@ -29,6 +30,13 @@ func main() {
 	// .envファイルの読み込み（ローカル開発用）
 	// Docker環境では env_file で環境変数が設定されるため、.envファイルは不要
 	_ = godotenv.Load() // エラーは無視（Docker環境では.envファイルがないのは正常）
+
+	// データベースの初期化
+	if err := db.InitDB(); err != nil {
+		log.Printf("⚠️ データベース接続エラー: %v（履歴機能は無効です）", err)
+	} else {
+		defer db.Close()
+	}
 
 	// Google Places APIキーの取得
 	googleAPIKey := os.Getenv("GOOGLE_PLACES_API_KEY")
@@ -64,6 +72,13 @@ func main() {
 	// グルメサーチ
 	http.HandleFunc("/api/gourmet/mood-tree", handleGetMoodTree)
 	http.HandleFunc("/api/gourmet/search-by-mood-path", handleSearchByMoodPath)
+
+	// 履歴・分析 API
+	http.HandleFunc("/api/history", handleGetHistories)
+	http.HandleFunc("/api/history/detail", handleGetHistoryDetail)
+	http.HandleFunc("/api/history/delete", handleDeleteHistory)
+	http.HandleFunc("/api/preference", handleGetPreference)
+	http.HandleFunc("/api/preference/analyze", handleAnalyzePreference)
 
 	// ツリーエディタ API
 	http.HandleFunc("/api/tree", handleGetTree)

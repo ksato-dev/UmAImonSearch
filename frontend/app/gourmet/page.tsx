@@ -268,6 +268,16 @@ export default function GourmetSearch() {
   })
   const [showSettingsModal, setShowSettingsModal] = useState(false)
 
+  // 嗜好分析関連
+  interface UserPreference {
+    preferenceSummary?: string
+    favoriteCuisines?: string[]
+    favoriteMoods?: string[]
+    analysisCount: number
+  }
+  const [userPreference, setUserPreference] = useState<UserPreference | null>(null)
+  const [preferenceLoading, setPreferenceLoading] = useState(false)
+
   // 動画モーダル
   const [videoModal, setVideoModal] = useState<VideoModalState>({
     isOpen: false,
@@ -524,6 +534,54 @@ export default function GourmetSearch() {
     
     animationRef.current = requestAnimationFrame(updatePhysics)
   }, [checkOverlap])
+
+  // 嗜好データを取得
+  const fetchPreference = useCallback(async () => {
+    try {
+      setPreferenceLoading(true)
+      const response = await fetch('http://localhost:8080/api/preference')
+      if (!response.ok) return
+      const data = await response.json()
+      if (data.analyzed && data.preference) {
+        setUserPreference(data.preference)
+      }
+    } catch (err) {
+      console.error('嗜好データ取得エラー:', err)
+    } finally {
+      setPreferenceLoading(false)
+    }
+  }, [])
+
+  // 嗜好データを初期ロード
+  useEffect(() => {
+    fetchPreference()
+  }, [fetchPreference])
+
+  // 自分の好みから検索を実行
+  const handlePreferenceSearch = useCallback(() => {
+    if (!userPreference) return
+    
+    // 好みのムードと料理ジャンルを検索条件に設定
+    const moodPath: string[] = []
+    
+    // 好みの気分があれば最初の2つを使用
+    if (userPreference.favoriteMoods && userPreference.favoriteMoods.length > 0) {
+      moodPath.push(...userPreference.favoriteMoods.slice(0, 2))
+    }
+    
+    // 好みの料理ジャンルがあれば追加
+    if (userPreference.favoriteCuisines && userPreference.favoriteCuisines.length > 0) {
+      moodPath.push(userPreference.favoriteCuisines[0])
+    }
+    
+    if (moodPath.length === 0) {
+      moodPath.push('おすすめ')
+    }
+    
+    setSelectedPath(moodPath)
+    setAddedFreewords([])
+    handleMoodSearchStart()
+  }, [userPreference])
 
   // パネル物理状態の初期化
   useEffect(() => {
@@ -1324,7 +1382,41 @@ export default function GourmetSearch() {
                 🔄 前回の気分で探す
               </button>
             )}
+            {/* 自分の好みから探すボタン */}
+            {userPreference && userPreference.analysisCount >= 3 && (
+              <button
+                type="button"
+                onClick={handlePreferenceSearch}
+                disabled={(searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address)}
+                style={{
+                  padding: '16px 32px',
+                  borderRadius: '12px',
+                  border: '2px solid #8b5cf6',
+                  background: 'linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%)',
+                  color: '#5b21b6',
+                  fontWeight: 'bold',
+                  fontSize: '1.1rem',
+                  cursor: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 'not-allowed' : 'pointer',
+                  transition: 'all 0.3s',
+                  boxShadow: '0 4px 6px rgba(139, 92, 246, 0.2)',
+                  opacity: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 0.6 : 1
+                }}
+              >
+                🧠 自分の好みから探す
+              </button>
+            )}
           </div>
+          {/* 嗜好データがある場合の説明 */}
+          {userPreference && userPreference.analysisCount >= 3 && (
+            <p style={{
+              textAlign: 'center',
+              color: '#6b7280',
+              fontSize: '0.85rem',
+              marginTop: '8px'
+            }}>
+              💡 {userPreference.analysisCount}件の履歴を元に分析された、あなたの好みで検索できます
+            </p>
+          )}
         </div>
         )}
 

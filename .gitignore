@@ -101,6 +101,15 @@ htmlcov/
 # Docker
 # =================================
 # docker-compose.override.yml
+docker-compose.override.yml
+
+# =================================
+# Database
+# =================================
+# PostgreSQL データ（ローカルマウント時）
+postgres_data/
+pgdata/
+*.sql.bak
 
 # =================================
 # ログ
