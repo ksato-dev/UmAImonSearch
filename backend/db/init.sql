@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS user_preferences (
     preference_summary TEXT,                      -- 嗜好サマリー（AI生成）
     favorite_cuisines TEXT[],                     -- 好きな料理ジャンル
     favorite_moods TEXT[],                        -- よく選ぶ気分・シチュエーション
+    taste_scores JSONB,                           -- 味覚スコア（レーダーチャート用）
+    insights TEXT[],                              -- 分析インサイト
+    recommendations TEXT[],                       -- おすすめポイント
     average_rating_preference DOUBLE PRECISION,   -- 好みの評価帯
     search_time_patterns JSONB,                   -- 検索時間帯パターン
     location_patterns JSONB,                      -- よく検索するエリア
@@ -60,6 +63,20 @@ CREATE TABLE IF NOT EXISTS user_preferences (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+-- 既存テーブルへのカラム追加（マイグレーション用）
+DO $$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'user_preferences' AND column_name = 'taste_scores') THEN
+        ALTER TABLE user_preferences ADD COLUMN taste_scores JSONB;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'user_preferences' AND column_name = 'insights') THEN
+        ALTER TABLE user_preferences ADD COLUMN insights TEXT[];
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'user_preferences' AND column_name = 'recommendations') THEN
+        ALTER TABLE user_preferences ADD COLUMN recommendations TEXT[];
+    END IF;
+END $$;
 
 -- インデックス作成
 CREATE INDEX IF NOT EXISTS idx_search_histories_user_id ON search_histories(user_id);

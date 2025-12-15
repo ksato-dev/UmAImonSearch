@@ -49,6 +49,16 @@ type SearchResultPlace struct {
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
+// TasteScores represents user's taste preference scores
+type TasteScores struct {
+	Spicy   int `json:"spicy"`
+	Sweet   int `json:"sweet"`
+	Salty   int `json:"salty"`
+	Sour    int `json:"sour"`
+	Healthy int `json:"healthy"`
+	Volume  int `json:"volume"`
+}
+
 // UserPreference represents user's analyzed food preferences
 type UserPreference struct {
 	ID                       string          `json:"id"`
@@ -57,6 +67,9 @@ type UserPreference struct {
 	PreferenceSummary        string          `json:"preferenceSummary,omitempty"`
 	FavoriteCuisines         []string        `json:"favoriteCuisines,omitempty"`
 	FavoriteMoods            []string        `json:"favoriteMoods,omitempty"`
+	TasteScores              *TasteScores    `json:"tasteScores,omitempty"`
+	Insights                 []string        `json:"insights,omitempty"`
+	Recommendations          []string        `json:"recommendations,omitempty"`
 	AverageRatingPreference  *float64        `json:"averageRatingPreference,omitempty"`
 	SearchTimePatterns       json.RawMessage `json:"searchTimePatterns,omitempty"`
 	LocationPatterns         json.RawMessage `json:"locationPatterns,omitempty"`
@@ -246,16 +259,19 @@ func GetUserPreference(userID string) (*UserPreference, error) {
 
 	query := `
 		SELECT id, user_id, analysis_count, preference_summary, favorite_cuisines, 
-		       favorite_moods, average_rating_preference, search_time_patterns, 
+		       favorite_moods, taste_scores, insights, recommendations,
+		       average_rating_preference, search_time_patterns, 
 		       location_patterns, last_analyzed_at, created_at, updated_at
 		FROM user_preferences
 		WHERE user_id = $1
 	`
 	var p UserPreference
+	var tasteScoresJSON, searchTimePatternsJSON, locationPatternsJSON []byte
 	err := DB.QueryRow(query, userID).Scan(
 		&p.ID, &p.UserID, &p.AnalysisCount, &p.PreferenceSummary,
 		pq.Array(&p.FavoriteCuisines), pq.Array(&p.FavoriteMoods),
-		&p.AverageRatingPreference, &p.SearchTimePatterns, &p.LocationPatterns,
+		&tasteScoresJSON, pq.Array(&p.Insights), pq.Array(&p.Recommendations),
+		&p.AverageRatingPreference, &searchTimePatternsJSON, &locationPatternsJSON,
 		&p.LastAnalyzedAt, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -263,6 +279,22 @@ func GetUserPreference(userID string) (*UserPreference, error) {
 			return nil, nil
 		}
 		return nil, err
+	}
+
+	// TasteScoresをパース
+	if len(tasteScoresJSON) > 0 {
+		var ts TasteScores
+		if err := json.Unmarshal(tasteScoresJSON, &ts); err == nil {
+			p.TasteScores = &ts
+		}
+	}
+
+	// JSONBフィールドをコピー
+	if len(searchTimePatternsJSON) > 0 {
+		p.SearchTimePatterns = searchTimePatternsJSON
+	}
+	if len(locationPatternsJSON) > 0 {
+		p.LocationPatterns = locationPatternsJSON
 	}
 
 	return &p, nil
@@ -275,25 +307,35 @@ func UpsertUserPreference(pref *UserPreference) error {
 	}
 
 	// JSONB フィールドが空の場合はnullを渡す
-	var searchTimePatterns, locationPatterns interface{}
+	var searchTimePatterns, locationPatterns, tasteScoresJSON interface{}
 	if len(pref.SearchTimePatterns) > 0 {
 		searchTimePatterns = pref.SearchTimePatterns
 	}
 	if len(pref.LocationPatterns) > 0 {
 		locationPatterns = pref.LocationPatterns
 	}
+	if pref.TasteScores != nil {
+		tsBytes, err := json.Marshal(pref.TasteScores)
+		if err == nil {
+			tasteScoresJSON = tsBytes
+		}
+	}
 
 	query := `
 		INSERT INTO user_preferences 
 		(user_id, analysis_count, preference_summary, favorite_cuisines, favorite_moods, 
+		 taste_scores, insights, recommendations,
 		 average_rating_preference, search_time_patterns, location_patterns, last_analyzed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (user_id) 
 		DO UPDATE SET 
 			analysis_count = EXCLUDED.analysis_count,
 			preference_summary = EXCLUDED.preference_summary,
 			favorite_cuisines = EXCLUDED.favorite_cuisines,
 			favorite_moods = EXCLUDED.favorite_moods,
+			taste_scores = EXCLUDED.taste_scores,
+			insights = EXCLUDED.insights,
+			recommendations = EXCLUDED.recommendations,
 			average_rating_preference = EXCLUDED.average_rating_preference,
 			search_time_patterns = EXCLUDED.search_time_patterns,
 			location_patterns = EXCLUDED.location_patterns,
@@ -308,6 +350,9 @@ func UpsertUserPreference(pref *UserPreference) error {
 		pref.PreferenceSummary,
 		pq.Array(pref.FavoriteCuisines),
 		pq.Array(pref.FavoriteMoods),
+		tasteScoresJSON,
+		pq.Array(pref.Insights),
+		pq.Array(pref.Recommendations),
 		pref.AverageRatingPreference,
 		searchTimePatterns,
 		locationPatterns,

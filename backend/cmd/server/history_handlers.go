@@ -256,10 +256,13 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 	geminiClient := vertexai.NewGeminiClient(geminiAPIKey)
 
 	// 履歴データをプロンプト用にフォーマット
+	// JST (UTC+9) 固定オフセット
+	jst := time.FixedZone("JST", 9*60*60)
 	var historyData strings.Builder
 	historyData.WriteString(fmt.Sprintf("検索履歴（%d件）:\n\n", len(histories)))
 	for i, h := range histories {
-		historyData.WriteString(fmt.Sprintf("%d. 日時: %s\n", i+1, h.CreatedAt.Format("2006年1月2日 15:04")))
+		jstTime := h.CreatedAt.In(jst)
+		historyData.WriteString(fmt.Sprintf("%d. 日時: %s\n", i+1, jstTime.Format("2006年1月2日 15:04")))
 		historyData.WriteString(fmt.Sprintf("   気分パス: %s\n", strings.Join(h.MoodPath, " → ")))
 		if len(h.Freewords) > 0 {
 			historyData.WriteString(fmt.Sprintf("   追加ワード: %s\n", strings.Join(h.Freewords, ", ")))
@@ -279,6 +282,14 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
   "preferenceSummary": "このユーザーの食の嗜好を2-3文で総括的に説明",
   "favoriteCuisines": ["好きそうな料理ジャンル1", "ジャンル2", "ジャンル3"],
   "favoriteMoods": ["よく選ぶ気分・シチュエーション1", "シチュエーション2"],
+  "tasteScores": {
+    "spicy": 75,
+    "sweet": 30,
+    "salty": 80,
+    "sour": 20,
+    "healthy": 40,
+    "volume": 90
+  },
   "insights": [
     "具体的な洞察1（例: 週末は〇〇を好む傾向がある）",
     "具体的な洞察2",
@@ -294,6 +305,13 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 - 履歴のパターンから具体的な傾向を見つけてください
 - 時間帯や曜日のパターンがあれば言及してください
 - 場所の傾向があれば言及してください
+- tasteScoresは各項目を0-100の数値で評価してください
+  - spicy: 辛いもの好き度
+  - sweet: 甘いもの好き度
+  - salty: しょっぱいもの好き度
+  - sour: 酸っぱいもの好き度
+  - healthy: ヘルシー志向度
+  - volume: 食べる量（少なめ=0〜たくさん食べたい=100）
 - 必ず有効なJSONを返してください`, historyData.String())
 
 	ctx := context.Background()
@@ -318,12 +336,22 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 		responseText = strings.TrimSpace(responseText)
 	}
 
+	type TasteScores struct {
+		Spicy   int `json:"spicy"`
+		Sweet   int `json:"sweet"`
+		Salty   int `json:"salty"`
+		Sour    int `json:"sour"`
+		Healthy int `json:"healthy"`
+		Volume  int `json:"volume"`
+	}
+
 	type AnalysisResponse struct {
-		PreferenceSummary string   `json:"preferenceSummary"`
-		FavoriteCuisines  []string `json:"favoriteCuisines"`
-		FavoriteMoods     []string `json:"favoriteMoods"`
-		Insights          []string `json:"insights"`
-		Recommendations   []string `json:"recommendations"`
+		PreferenceSummary string      `json:"preferenceSummary"`
+		FavoriteCuisines  []string    `json:"favoriteCuisines"`
+		FavoriteMoods     []string    `json:"favoriteMoods"`
+		TasteScores       TasteScores `json:"tasteScores"`
+		Insights          []string    `json:"insights"`
+		Recommendations   []string    `json:"recommendations"`
 	}
 
 	var analysisResp AnalysisResponse
@@ -342,7 +370,17 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 		PreferenceSummary: analysisResp.PreferenceSummary,
 		FavoriteCuisines:  analysisResp.FavoriteCuisines,
 		FavoriteMoods:     analysisResp.FavoriteMoods,
-		LastAnalyzedAt:    &now,
+		TasteScores: &db.TasteScores{
+			Spicy:   analysisResp.TasteScores.Spicy,
+			Sweet:   analysisResp.TasteScores.Sweet,
+			Salty:   analysisResp.TasteScores.Salty,
+			Sour:    analysisResp.TasteScores.Sour,
+			Healthy: analysisResp.TasteScores.Healthy,
+			Volume:  analysisResp.TasteScores.Volume,
+		},
+		Insights:        analysisResp.Insights,
+		Recommendations: analysisResp.Recommendations,
+		LastAnalyzedAt:  &now,
 	}
 
 	if err := db.UpsertUserPreference(pref); err != nil {
@@ -357,6 +395,7 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"success":           true,
 		"preference":        pref,
+		"tasteScores":       analysisResp.TasteScores,
 		"insights":          analysisResp.Insights,
 		"recommendations":   analysisResp.Recommendations,
 		"analyzedCount":     len(histories),

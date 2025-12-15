@@ -38,6 +38,9 @@ interface UserPreference {
   preferenceSummary?: string
   favoriteCuisines?: string[]
   favoriteMoods?: string[]
+  tasteScores?: TasteScores
+  insights?: string[]
+  recommendations?: string[]
   lastAnalyzedAt?: string
 }
 
@@ -49,9 +52,19 @@ interface PreferenceResponse {
   message?: string
 }
 
+interface TasteScores {
+  spicy: number
+  sweet: number
+  salty: number
+  sour: number
+  healthy: number
+  volume: number
+}
+
 interface AnalysisResult {
   success: boolean
   preference: UserPreference
+  tasteScores: TasteScores
   insights: string[]
   recommendations: string[]
   analyzedCount: number
@@ -72,6 +85,142 @@ export default function HistoryPage() {
   const [analyzing, setAnalyzing] = useState(false)
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
   const [showAnalysisModal, setShowAnalysisModal] = useState(false)
+  const [tasteScores, setTasteScores] = useState<TasteScores | null>(null)
+
+  // レーダーチャートコンポーネント
+  const RadarChart = ({ scores }: { scores: TasteScores }) => {
+    const labels = [
+      { key: 'spicy', label: '辛さ', emoji: '🌶️' },
+      { key: 'sweet', label: '甘さ', emoji: '🍰' },
+      { key: 'salty', label: 'しょっぱさ', emoji: '🧂' },
+      { key: 'sour', label: '酸っぱさ', emoji: '🍋' },
+      { key: 'healthy', label: 'ヘルシー', emoji: '🥗' },
+      { key: 'volume', label: '量', emoji: '🍚' },
+    ]
+    
+    const centerX = 160
+    const centerY = 160
+    const maxRadius = 90
+    const angleStep = (Math.PI * 2) / labels.length
+    
+    // 各頂点の座標を計算
+    const getPoint = (index: number, value: number) => {
+      const angle = angleStep * index - Math.PI / 2
+      const radius = (value / 100) * maxRadius
+      return {
+        x: centerX + radius * Math.cos(angle),
+        y: centerY + radius * Math.sin(angle)
+      }
+    }
+    
+    // データポイントのパス
+    const dataPoints = labels.map((_, i) => {
+      const value = scores[labels[i].key as keyof TasteScores]
+      return getPoint(i, value)
+    })
+    const dataPath = dataPoints.map((p, i) => 
+      `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`
+    ).join(' ') + ' Z'
+    
+    // グリッド線のパス（20%, 40%, 60%, 80%, 100%）
+    const gridLevels = [20, 40, 60, 80, 100]
+    
+    return (
+      <svg width="320" height="340" viewBox="0 0 320 340">
+        {/* 背景のグリッド */}
+        {gridLevels.map((level) => {
+          const points = labels.map((_, i) => {
+            const p = getPoint(i, level)
+            return `${p.x},${p.y}`
+          }).join(' ')
+          return (
+            <polygon
+              key={level}
+              points={points}
+              fill="none"
+              stroke="#e5e7eb"
+              strokeWidth="1"
+            />
+          )
+        })}
+        
+        {/* 軸線 */}
+        {labels.map((_, i) => {
+          const p = getPoint(i, 100)
+          return (
+            <line
+              key={i}
+              x1={centerX}
+              y1={centerY}
+              x2={p.x}
+              y2={p.y}
+              stroke="#e5e7eb"
+              strokeWidth="1"
+            />
+          )
+        })}
+        
+        {/* データエリア */}
+        <path
+          d={dataPath}
+          fill="rgba(102, 126, 234, 0.3)"
+          stroke="#667eea"
+          strokeWidth="2"
+        />
+        
+        {/* データポイント */}
+        {dataPoints.map((p, i) => (
+          <circle
+            key={i}
+            cx={p.x}
+            cy={p.y}
+            r="5"
+            fill="#667eea"
+            stroke="white"
+            strokeWidth="2"
+          />
+        ))}
+        
+        {/* ラベル */}
+        {labels.map((item, i) => {
+          const labelPoint = getPoint(i, 130)
+          const value = scores[item.key as keyof TasteScores]
+          return (
+            <g key={i}>
+              <text
+                x={labelPoint.x}
+                y={labelPoint.y - 8}
+                textAnchor="middle"
+                fontSize="20"
+              >
+                {item.emoji}
+              </text>
+              <text
+                x={labelPoint.x}
+                y={labelPoint.y + 10}
+                textAnchor="middle"
+                fontSize="11"
+                fill="#666"
+                fontWeight="500"
+              >
+                {item.label}
+              </text>
+              <text
+                x={labelPoint.x}
+                y={labelPoint.y + 24}
+                textAnchor="middle"
+                fontSize="12"
+                fill="#667eea"
+                fontWeight="bold"
+              >
+                {value}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+    )
+  }
   
   // 削除確認
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
@@ -153,6 +302,9 @@ export default function HistoryPage() {
       }
       const data = await response.json()
       setAnalysisResult(data)
+      if (data.tasteScores) {
+        setTasteScores(data.tasteScores)
+      }
       setShowAnalysisModal(true)
       await fetchPreference() // 最新の嗜好を再取得
     } catch (err) {
@@ -279,6 +431,20 @@ export default function HistoryPage() {
                 }}>
                   {preference.preference.preferenceSummary}
                 </p>
+
+                {/* レーダーチャート */}
+                {preference.preference.tasteScores && (
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    marginBottom: '20px',
+                    padding: '16px',
+                    background: '#f8f9fa',
+                    borderRadius: '12px'
+                  }}>
+                    <RadarChart scores={preference.preference.tasteScores} />
+                  </div>
+                )}
                 
                 {preference.preference.favoriteCuisines && preference.preference.favoriteCuisines.length > 0 && (
                   <div style={{ marginBottom: '12px' }}>
@@ -300,7 +466,7 @@ export default function HistoryPage() {
                 )}
 
                 {preference.preference.favoriteMoods && preference.preference.favoriteMoods.length > 0 && (
-                  <div>
+                  <div style={{ marginBottom: '12px' }}>
                     <span style={{ color: '#666', fontSize: '0.85rem' }}>よく選ぶ気分: </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
                       {preference.preference.favoriteMoods.map((mood, i) => (
@@ -315,6 +481,58 @@ export default function HistoryPage() {
                         </span>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {/* インサイト */}
+                {preference.preference.insights && preference.preference.insights.length > 0 && (
+                  <div style={{ marginBottom: '12px' }}>
+                    <span style={{ color: '#666', fontSize: '0.85rem' }}>💡 発見された傾向:</span>
+                    <ul style={{
+                      listStyle: 'none',
+                      padding: 0,
+                      margin: '8px 0 0 0'
+                    }}>
+                      {preference.preference.insights.map((insight, i) => (
+                        <li key={i} style={{
+                          color: '#333',
+                          fontSize: '0.85rem',
+                          padding: '8px 12px',
+                          background: 'rgba(99, 102, 241, 0.1)',
+                          borderRadius: '6px',
+                          marginBottom: '6px',
+                          borderLeft: '3px solid #6366f1'
+                        }}>
+                          {insight}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* おすすめ */}
+                {preference.preference.recommendations && preference.preference.recommendations.length > 0 && (
+                  <div style={{ marginBottom: '12px' }}>
+                    <span style={{ color: '#666', fontSize: '0.85rem' }}>✨ おすすめポイント:</span>
+                    <ul style={{
+                      listStyle: 'none',
+                      padding: 0,
+                      margin: '8px 0 0 0'
+                    }}>
+                      {preference.preference.recommendations.map((rec, i) => (
+                        <li key={i} style={{
+                          color: '#333',
+                          fontSize: '0.85rem',
+                          padding: '8px 12px',
+                          background: 'rgba(245, 158, 11, 0.1)',
+                          borderRadius: '6px',
+                          marginBottom: '6px',
+                          borderLeft: '3px solid #f59e0b'
+                        }}>
+                          {rec}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 
@@ -842,6 +1060,29 @@ export default function HistoryPage() {
             }}>
               {analysisResult.preference.preferenceSummary}
             </p>
+
+            {/* レーダーチャート */}
+            {analysisResult.tasteScores && (
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                marginBottom: '24px',
+                padding: '20px',
+                background: 'rgba(255,255,255,0.95)',
+                borderRadius: '16px'
+              }}>
+                <h3 style={{
+                  color: '#333',
+                  fontSize: '1rem',
+                  fontWeight: '600',
+                  marginBottom: '16px'
+                }}>
+                  📊 あなたの味覚プロファイル
+                </h3>
+                <RadarChart scores={analysisResult.tasteScores} />
+              </div>
+            )}
 
             {analysisResult.insights && analysisResult.insights.length > 0 && (
               <div style={{ marginBottom: '24px' }}>
