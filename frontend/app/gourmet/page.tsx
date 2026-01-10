@@ -1,8 +1,15 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import dynamic from 'next/dynamic'
 import GooglePlaceCard from '../components/GooglePlaceCard'
 import '../globals.css'
+
+// Live2D コンポーネント（SSR無効）
+const Live2DCharacter = dynamic(
+  () => import('../components/Live2DCharacter'),
+  { ssr: false }
+)
 
 // Leaflet型宣言
 declare global {
@@ -243,6 +250,7 @@ export default function GourmetSearch() {
   const [error, setError] = useState<string | null>(null)
   const [loadingProgress, setLoadingProgress] = useState(0)
   const [loadingStep, setLoadingStep] = useState('')
+  const [loadingStepIndex, setLoadingStepIndex] = useState(0)
   const [recommendedPlaces, setRecommendedPlaces] = useState<RecommendedPlace[]>([])
   const [recommendationAnalysis, setRecommendationAnalysis] = useState<string>('')
   const [lastMoodPath, setLastMoodPath] = useState<string[]>([])  // 前回の検索気分
@@ -1066,21 +1074,23 @@ export default function GourmetSearch() {
     setRecommendedPlaces([])
     setRecommendationAnalysis('')
     setLoadingProgress(0)
-    setLoadingStep('検索を準備中...')
+    setLoadingStep('検索条件を送信')
+    setLoadingStepIndex(1)
 
     // プログレス更新用のインターバル（並列処理対応）
     const progressSteps = [
-      { progress: 10, step: '検索条件を送信中...' },
-      { progress: 25, step: '周辺の店舗を検索中...' },
-      { progress: 45, step: 'AIが店舗を分析中...' },
-      { progress: 65, step: 'おすすめ店舗を選定中...' },
-      { progress: 85, step: '🚀 動画・画像を並列取得中...' },
+      { progress: 10, step: '検索条件を送信' },
+      { progress: 25, step: '周辺の店舗を検索' },
+      { progress: 45, step: 'AIが店舗を分析' },
+      { progress: 65, step: 'おすすめ店舗を選定' },
+      { progress: 85, step: '動画・画像を取得' },
     ]
     let stepIndex = 0
     const progressInterval = setInterval(() => {
       if (stepIndex < progressSteps.length) {
         setLoadingProgress(progressSteps[stepIndex].progress)
         setLoadingStep(progressSteps[stepIndex].step)
+        setLoadingStepIndex(stepIndex + 1)
         stepIndex++
       }
     }, 1200)
@@ -2281,112 +2291,152 @@ export default function GourmetSearch() {
           </div>
         )}
 
-        {/* ローディング表示（プログレスバー付き） */}
+        {/* ローディング表示（サークルプログレス） */}
         {loading && (
           <div style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '60px 20px',
+            padding: '40px 20px',
             marginBottom: '24px',
             background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
             borderRadius: '16px',
             boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)'
           }}>
-            {/* アイコンとタイトル */}
+            <style>{`
+              @keyframes float {
+                0%, 100% { transform: translateY(0px); }
+                50% { transform: translateY(-10px); }
+              }
+              @keyframes glow {
+                0%, 100% { filter: drop-shadow(0 0 10px rgba(139, 92, 246, 0.5)); }
+                50% { filter: drop-shadow(0 0 20px rgba(139, 92, 246, 0.8)); }
+              }
+            `}</style>
+            
+            {/* サークルプログレス + うさぎキャラクター */}
             <div style={{
-              fontSize: '3rem',
-              marginBottom: '16px',
-              animation: 'pulse 2s ease-in-out infinite'
+              position: 'relative',
+              width: '280px',
+              height: '280px',
+              marginBottom: '24px',
+              animation: 'float 3s ease-in-out infinite',
             }}>
-              🍽️
+              {/* サークルプログレスSVG */}
+              <svg
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  transform: 'rotate(-90deg)',
+                  animation: 'glow 2s ease-in-out infinite',
+                }}
+                width="280"
+                height="280"
+              >
+                {/* 背景円 */}
+                <circle
+                  cx="140"
+                  cy="140"
+                  r="130"
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.1)"
+                  strokeWidth="10"
+                />
+                {/* プログレス円 */}
+                <circle
+                  cx="140"
+                  cy="140"
+                  r="130"
+                  fill="none"
+                  stroke="url(#progressGradient)"
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  strokeDasharray={`${2 * Math.PI * 130}`}
+                  strokeDashoffset={`${2 * Math.PI * 130 * (1 - loadingProgress / 100)}`}
+                  style={{ transition: 'stroke-dashoffset 0.5s ease-out' }}
+                />
+                <defs>
+                  <linearGradient id="progressGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#8b5cf6" />
+                    <stop offset="50%" stopColor="#a78bfa" />
+                    <stop offset="100%" stopColor="#c4b5fd" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              
+              {/* うさぎキャラクター（中央） */}
+              <div style={{
+                position: 'absolute',
+                top: '50%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+              }}>
+                <Live2DCharacter
+                  modelPath="/model/食べ物アプリ.model3.json"
+                  width={200}
+                  height={200}
+                />
+              </div>
             </div>
-            <h3 style={{ color: '#e0e7ff', fontSize: '1.25rem', margin: '0 0 8px 0' }}>
+
+            {/* タイトル */}
+            <h3 style={{ 
+              color: '#e0e7ff', 
+              fontSize: '1.4rem', 
+              margin: '0 0 16px 0',
+              fontWeight: '700',
+              textAlign: 'center',
+              textShadow: '0 2px 10px rgba(139, 92, 246, 0.3)',
+            }}>
               AIがおすすめ店舗を選定中...
             </h3>
+            
+            {/* 検索条件 */}
             {selectedPath.length > 0 && (
-              <p style={{ color: '#a5b4fc', fontSize: '0.9rem', margin: '0 0 8px 0' }}>
-                🎯 「{getPathDisplayText()}」
+              <p style={{ 
+                color: '#a5b4fc', 
+                fontSize: '0.9rem', 
+                margin: '0 0 8px 0',
+                background: 'rgba(139, 92, 246, 0.2)',
+                padding: '6px 16px',
+                borderRadius: '8px',
+              }}>
+                🎯 {getPathDisplayText()}
               </p>
             )}
             {addedFreewords.length > 0 && (
-              <p style={{ color: '#c4b5fd', fontSize: '0.85rem', margin: '0 0 24px 0' }}>
-                ✏️ 追加フリーワード: {addedFreewords.join('、')}
+              <p style={{ color: '#c4b5fd', fontSize: '0.8rem', margin: '0 0 16px 0' }}>
+                ✏️ {addedFreewords.join('、')}
               </p>
             )}
 
-            {/* プログレスバー */}
-            <div style={{
-              width: '100%',
-              maxWidth: '400px',
-              height: '12px',
-              background: 'rgba(255, 255, 255, 0.1)',
-              borderRadius: '6px',
-              overflow: 'hidden',
-              marginBottom: '16px'
-            }}>
-              <div style={{
-                width: `${loadingProgress}%`,
-                height: '100%',
-                background: 'linear-gradient(90deg, #8b5cf6 0%, #a78bfa 50%, #c4b5fd 100%)',
-                borderRadius: '6px',
-                transition: 'width 0.5s ease-out',
-                boxShadow: '0 0 10px rgba(139, 92, 246, 0.5)'
-              }}></div>
-            </div>
-
-            {/* プログレス数値 */}
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-              maxWidth: '400px',
-              marginBottom: '20px'
-            }}>
-              <span style={{ color: '#a5b4fc', fontSize: '0.85rem' }}>
-                {loadingProgress}%
-              </span>
-            </div>
-
-            {/* 現在の処理ステップ */}
+            {/* 現在の処理ステップ [n/5] 形式 */}
             <div style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
-              padding: '12px 20px',
-              background: 'rgba(255, 255, 255, 0.1)',
-              borderRadius: '8px',
-              backdropFilter: 'blur(4px)'
+              gap: '10px',
+              padding: '10px 20px',
+              background: 'rgba(139, 92, 246, 0.15)',
+              borderRadius: '12px',
+              border: '1px solid rgba(139, 92, 246, 0.3)',
             }}>
               <div style={{
-                width: '20px',
-                height: '20px',
-                border: '3px solid transparent',
-                borderTop: '3px solid #a78bfa',
+                width: '18px',
+                height: '18px',
+                border: '2px solid transparent',
+                borderTop: '2px solid #a78bfa',
                 borderRadius: '50%',
                 animation: 'spin 1s linear infinite'
               }}></div>
-              <span style={{ color: '#e0e7ff', fontSize: '0.95rem', fontWeight: '500' }}>
-                {loadingStep}
+              <span style={{ 
+                color: '#e0e7ff', 
+                fontSize: '0.95rem',
+                fontWeight: '500',
+              }}>
+                [{loadingStepIndex}/5] {loadingStep}
               </span>
-            </div>
-
-            {/* 処理ステップの履歴（小さく表示） */}
-            <div style={{
-              marginTop: '24px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              fontSize: '0.75rem',
-              color: '#6366f1'
-            }}>
-              {loadingProgress >= 10 && <span>✓ 検索条件を送信</span>}
-              {loadingProgress >= 25 && <span>✓ 周辺の店舗を検索</span>}
-              {loadingProgress >= 45 && <span>✓ AIが店舗を分析</span>}
-              {loadingProgress >= 65 && <span>✓ おすすめ店舗を選定</span>}
-              {loadingProgress >= 85 && <span>✓ 動画・画像を並列取得</span>}
-              {loadingProgress >= 95 && <span>✓ 結果を整理</span>}
             </div>
           </div>
         )}
