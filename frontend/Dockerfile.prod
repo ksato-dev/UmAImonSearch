@@ -1,0 +1,48 @@
+# =============================================================================
+# 本番環境用 Dockerfile - Next.js フロントエンド
+# マルチステージビルドでイメージサイズを最小化
+# =============================================================================
+
+# ステージ1: 依存関係のインストール
+FROM node:18-alpine AS deps
+WORKDIR /app
+
+# package.jsonをコピーして依存関係をインストール
+COPY package*.json ./
+RUN npm ci --only=production
+
+# ステージ2: ビルド
+FROM node:18-alpine AS builder
+WORKDIR /app
+
+# 依存関係をコピー
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+
+# Next.jsをビルド
+# 注: APIのURLはブラウザ側でwindow.location.originから動的に取得
+RUN npm run build
+
+# ステージ3: 実行環境
+FROM node:18-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+# セキュリティ: 非rootユーザーで実行
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 nextjs
+
+# 必要なファイルのみをコピー
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+
+USER nextjs
+
+EXPOSE 3000
+
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+
+CMD ["node", "server.js"]

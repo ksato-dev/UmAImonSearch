@@ -77,6 +77,8 @@ func main() {
 	http.HandleFunc("/api/history", handleGetHistories)
 	http.HandleFunc("/api/history/detail", handleGetHistoryDetail)
 	http.HandleFunc("/api/history/delete", handleDeleteHistory)
+	http.HandleFunc("/api/history/stats", handleGetHistoryStats)
+	http.HandleFunc("/api/history/map", handleGetMapData)
 	http.HandleFunc("/api/preference", handleGetPreference)
 	http.HandleFunc("/api/preference/analyze", handleAnalyzePreference)
 

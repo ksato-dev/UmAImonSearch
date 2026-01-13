@@ -1,0 +1,102 @@
+{
+	"Version": 3,
+	"Parameters": [
+		{
+			"Id": "ParamAngleX",
+			"GroupId": "",
+			"Name": "角度 X"
+		},
+		{
+			"Id": "ParamAngleY",
+			"GroupId": "",
+			"Name": "角度 Y"
+		},
+		{
+			"Id": "ParamAngleZ",
+			"GroupId": "",
+			"Name": "角度 Z"
+		},
+		{
+			"Id": "mogu1",
+			"GroupId": "",
+			"Name": "もぐもぐZ"
+		},
+		{
+			"Id": "Moguyure",
+			"GroupId": "",
+			"Name": "●もぐもぐ揺れ"
+		},
+		{
+			"Id": "ParamMouthForm",
+			"GroupId": "",
+			"Name": "口　変形"
+		},
+		{
+			"Id": "ParamMouthOpenY",
+			"GroupId": "",
+			"Name": "口　開閉"
+		},
+		{
+			"Id": "yureY1",
+			"GroupId": "ParamGroup",
+			"Name": "Y1体揺れ"
+		},
+		{
+			"Id": "yureY2",
+			"GroupId": "ParamGroup",
+			"Name": "Y2体揺れ"
+		},
+		{
+			"Id": "yureX1",
+			"GroupId": "ParamGroup",
+			"Name": "X1体揺れ"
+		},
+		{
+			"Id": "yureX2",
+			"GroupId": "ParamGroup",
+			"Name": "X2体揺れ"
+		},
+		{
+			"Id": "MimiY1",
+			"GroupId": "ParamGroup",
+			"Name": "◯Y1耳揺れ"
+		},
+		{
+			"Id": "MimiY2",
+			"GroupId": "ParamGroup",
+			"Name": "◯Y2耳揺れ"
+		},
+		{
+			"Id": "MimiY3",
+			"GroupId": "ParamGroup",
+			"Name": "◯Y3耳揺れ"
+		}
+	],
+	"ParameterGroups": [
+		{
+			"Id": "ParamGroup",
+			"GroupId": "",
+			"Name": "◯揺れ"
+		}
+	],
+	"Parts": [
+		{
+			"Id": "Part",
+			"Name": "ラーメン"
+		}
+	],
+	"CombinedParameters": [
+		[
+			"ParamAngleX",
+			"ParamAngleY"
+		],
+		[
+			"ParamMouthForm",
+			"ParamMouthOpenY"
+		],
+		[
+			"MimiY1",
+			"MimiY2"
+		]
+	]
+}

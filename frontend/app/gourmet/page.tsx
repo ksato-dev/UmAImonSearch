@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import dynamic from 'next/dynamic'
 import GooglePlaceCard from '../components/GooglePlaceCard'
 import '../globals.css'
+import { getApiUrl, apiFetch } from '../lib/config'
 
 // Live2D コンポーネント（SSR無効）
 const Live2DCharacter = dynamic(
@@ -124,18 +125,83 @@ const spinnerStyle = `
     }
   }
   
-  /* スマホ版: スクロール可能 */
+  /* スマホ版: スクロール可能 & レイアウト改善 */
   @media (max-width: 768px) {
     .mood-panel-container {
       overflow: auto !important;
       -webkit-overflow-scrolling: touch;
+      min-height: 320px !important;
     }
     .mood-panel-inner {
-      width: 700px !important;
-      height: 550px !important;
+      width: 600px !important;
+      height: 400px !important;
+      min-height: 350px !important;
     }
     .scroll-hint {
       display: block !important;
+    }
+    
+    /* モーダル全体 */
+    .mood-modal {
+      padding: 8px !important;
+    }
+    .mood-modal-content {
+      padding: 14px !important;
+      border-radius: 14px !important;
+      max-height: 92vh !important;
+    }
+    .mood-modal-title {
+      font-size: 1.1rem !important;
+    }
+    .mood-modal-close {
+      font-size: 24px !important;
+    }
+    
+    /* フッターボタン */
+    .mood-footer-btns {
+      flex-direction: column !important;
+      gap: 8px !important;
+    }
+    .mood-footer-btns > div {
+      width: 100% !important;
+      display: grid !important;
+      grid-template-columns: 1fr 1fr !important;
+      gap: 8px !important;
+    }
+    .mood-footer-btns .mood-search-btn {
+      grid-column: 1 / -1 !important;
+    }
+    .mood-btn {
+      padding: 12px 14px !important;
+      font-size: 0.85rem !important;
+    }
+    .mood-search-btn {
+      padding: 14px 20px !important;
+      font-size: 1rem !important;
+    }
+    
+    /* 選択状態エリア */
+    .mood-selected-area {
+      flex-direction: column !important;
+      gap: 8px !important;
+    }
+    .mood-selected-area > div {
+      min-width: 100% !important;
+    }
+  }
+  
+  /* 小さいスマホ用 */
+  @media (max-width: 480px) {
+    .mood-panel-inner {
+      width: 500px !important;
+      height: 350px !important;
+    }
+    .mood-modal-content {
+      padding: 10px !important;
+    }
+    .mood-btn {
+      padding: 10px 12px !important;
+      font-size: 0.8rem !important;
     }
   }
 `
@@ -178,6 +244,9 @@ interface GooglePlace {
   types: string[]
   photos?: Array<{
     name: string
+    widthPx?: number
+    heightPx?: number
+    url?: string
   }>
   currentOpeningHours?: {
     openNow: boolean
@@ -547,7 +616,7 @@ export default function GourmetSearch() {
   const fetchPreference = useCallback(async () => {
     try {
       setPreferenceLoading(true)
-      const response = await fetch('http://localhost:8080/api/preference')
+      const response = await apiFetch(`${getApiUrl()}/api/preference`)
       if (!response.ok) return
       const data = await response.json()
       if (data.analyzed && data.preference) {
@@ -928,8 +997,8 @@ export default function GourmetSearch() {
           
           // 逆ジオコーディングで住所を取得
           try {
-            const url = `http://localhost:8080/api/google/reverse-geocode?lat=${latValue}&lng=${lngValue}`
-            const response = await fetch(url)
+            const url = `${getApiUrl()}/api/google/reverse-geocode?lat=${latValue}&lng=${lngValue}`
+            const response = await apiFetch(url)
             if (response.ok) {
               const data = await response.json()
               const formattedAddress = formatAddress(data.address)
@@ -954,7 +1023,7 @@ export default function GourmetSearch() {
     setMoodTreeError(null)
     
     try {
-      const response = await fetch('http://localhost:8080/api/gourmet/mood-tree')
+      const response = await apiFetch(`${getApiUrl()}/api/gourmet/mood-tree`)
       if (!response.ok) {
         throw new Error('ワードツリーの取得に失敗しました')
       }
@@ -1047,7 +1116,7 @@ export default function GourmetSearch() {
   // ツリーを再読み込み（選択状態は維持）
   const refreshMoodTree = async () => {
     try {
-      const response = await fetch('http://localhost:8080/api/gourmet/mood-tree')
+      const response = await apiFetch(`${getApiUrl()}/api/gourmet/mood-tree`)
       if (!response.ok) {
         throw new Error('ワードツリーの取得に失敗しました')
       }
@@ -1116,7 +1185,7 @@ export default function GourmetSearch() {
 
       console.log('🔍 ワードパス検索API呼び出し:', requestBody)
 
-      const response = await fetch('http://localhost:8080/api/gourmet/search-by-mood-path', {
+      const response = await apiFetch(`${getApiUrl()}/api/gourmet/search-by-mood-path`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -1178,7 +1247,7 @@ export default function GourmetSearch() {
 
     try {
       // フリーワードをワードツリーに追加
-      const addFreewordResponse = await fetch('http://localhost:8080/api/tree/add-freeword', {
+      const addFreewordResponse = await apiFetch(`${getApiUrl()}/api/tree/add-freeword`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -1432,33 +1501,41 @@ export default function GourmetSearch() {
 
         {/* ワードツリーパネルモーダル */}
         {showMoodSearch && (
-          <div style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(0, 0, 0, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '12px'
-          }}>
-            <div style={{
-              background: 'white',
-              borderRadius: '16px',
-              padding: '20px',
-              maxWidth: '900px',
-              width: '100%',
-              maxHeight: '95vh',
-              overflowY: 'auto',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
-            }}>
+          <div 
+            className="mood-modal"
+            style={{
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(0, 0, 0, 0.6)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 1000,
+              padding: '12px'
+            }}
+          >
+            <div 
+              className="mood-modal-content"
+              style={{
+                background: 'white',
+                borderRadius: '16px',
+                padding: '20px',
+                maxWidth: '900px',
+                width: '100%',
+                maxHeight: '95vh',
+                overflowY: 'auto',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+                WebkitOverflowScrolling: 'touch'
+              }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h2 style={{ margin: 0, color: '#8b5cf6', fontSize: '1.3rem' }}>✨ 今の気分は？</h2>
+                <h2 className="mood-modal-title" style={{ margin: 0, color: '#8b5cf6', fontSize: '1.3rem' }}>✨ 今の気分は？</h2>
                 <button
                   type="button"
+                  className="mood-modal-close"
                   onClick={() => {
                     setShowMoodSearch(false)
                   }}
@@ -1468,7 +1545,9 @@ export default function GourmetSearch() {
                     fontSize: '28px',
                     cursor: 'pointer',
                     color: '#6b7280',
-                    lineHeight: 1
+                    lineHeight: 1,
+                    padding: '4px',
+                    WebkitTapHighlightColor: 'transparent'
                   }}
                 >
                   ×
@@ -1477,12 +1556,15 @@ export default function GourmetSearch() {
 
               {/* 選択状態エリア（選択パス + フリーワード） */}
               {(selectedPath.length > 0 || addedFreewords.length > 0) && (
-                <div style={{
-                  display: 'flex',
-                  gap: '12px',
-                  marginBottom: '12px',
-                  flexWrap: 'wrap'
-                }}>
+                <div 
+                  className="mood-selected-area"
+                  style={{
+                    display: 'flex',
+                    gap: '12px',
+                    marginBottom: '12px',
+                    flexWrap: 'wrap'
+                  }}
+                >
                   {/* 選択パスの表示 */}
                   {selectedPath.length > 0 && (
                     <div style={{
@@ -1742,14 +1824,15 @@ export default function GourmetSearch() {
               )}
 
               {/* ナビゲーションボタン */}
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', gap: '12px' }}>
+              <div className="mood-footer-btns" style={{ display: 'flex', gap: '12px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {nodeHistory.length > 0 && (
                     <button
                       type="button"
+                      className="mood-btn"
                       onClick={handleGoBack}
                       style={{
-                        padding: '10px 20px',
+                        padding: '10px 16px',
                         borderRadius: '8px',
                         border: '1px solid #d1d5db',
                         background: 'white',
@@ -1758,7 +1841,8 @@ export default function GourmetSearch() {
                         fontSize: '0.9rem',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px'
+                        gap: '4px',
+                        WebkitTapHighlightColor: 'transparent'
                       }}
                     >
                       ← 戻る
@@ -1767,86 +1851,60 @@ export default function GourmetSearch() {
                   {selectedPath.length > 0 && (
                     <button
                       type="button"
+                      className="mood-btn"
                       onClick={handleReset}
                       style={{
-                        padding: '10px 20px',
+                        padding: '10px 16px',
                         borderRadius: '8px',
                         border: '1px solid #fca5a5',
                         background: '#fef2f2',
                         color: '#dc2626',
                         cursor: 'pointer',
-                        fontSize: '0.9rem'
+                        fontSize: '0.9rem',
+                        WebkitTapHighlightColor: 'transparent'
                       }}
                     >
-                      最初から
+                      リセット
                     </button>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowMoodSearch(false)
-                    }}
-                    style={{
-                      padding: '10px 20px',
-                      borderRadius: '8px',
-                      border: '1px solid #d1d5db',
-                      background: 'white',
-                      color: '#374151',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem'
-                    }}
-                  >
-                    閉じる
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    style={{
-                      padding: '10px 20px',
-                      borderRadius: '8px',
-                      border: '1px solid #ef4444',
-                      background: 'white',
-                      color: '#ef4444',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem'
-                    }}
-                  >
-                    リセット
-                  </button>
-                  <button
-                    type="button"
+                    className="mood-btn"
                     onClick={() => setShowFreewordInput(true)}
                     style={{
-                      padding: '10px 24px',
+                      padding: '10px 16px',
                       borderRadius: '8px',
                       border: '2px solid #f59e0b',
                       background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
                       color: '#92400e',
                       fontWeight: 'bold',
                       cursor: 'pointer',
-                      fontSize: '0.95rem',
-                      boxShadow: '0 4px 6px rgba(245, 158, 11, 0.2)'
+                      fontSize: '0.9rem',
+                      boxShadow: '0 4px 6px rgba(245, 158, 11, 0.2)',
+                      WebkitTapHighlightColor: 'transparent'
                     }}
                   >
-                    ✏️ フリーワード追加
+                    ✏️ フリーワード
                   </button>
                   <button
                     type="button"
+                    className="mood-btn mood-search-btn"
                     onClick={handleSearch}
                     disabled={selectedPath.length === 0 && addedFreewords.length === 0}
                     style={{
-                      padding: '10px 24px',
+                      padding: '12px 20px',
                       borderRadius: '8px',
                       border: 'none',
                       background: (selectedPath.length === 0 && addedFreewords.length === 0) ? '#d1d5db' : 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
                       color: 'white',
                       fontWeight: 'bold',
                       cursor: (selectedPath.length === 0 && addedFreewords.length === 0) ? 'not-allowed' : 'pointer',
-                      fontSize: '0.95rem',
+                      fontSize: '1rem',
                       opacity: (selectedPath.length === 0 && addedFreewords.length === 0) ? 0.6 : 1,
-                      boxShadow: (selectedPath.length > 0 || addedFreewords.length > 0) ? '0 4px 6px rgba(139, 92, 246, 0.3)' : 'none'
+                      boxShadow: (selectedPath.length > 0 || addedFreewords.length > 0) ? '0 4px 6px rgba(139, 92, 246, 0.3)' : 'none',
+                      WebkitTapHighlightColor: 'transparent'
                     }}
                   >
                     🔍 検索する
@@ -3183,6 +3241,116 @@ export default function GourmetSearch() {
           )}
         </div>
       )}
+
+      {/* モバイル対応スタイル */}
+      <style jsx global>{`
+        /* gourmet ページ用のモバイル対応 */
+        
+        /* タブレット用 */
+        @media (max-width: 1024px) {
+          .gourmet-container {
+            padding: 16px !important;
+          }
+          
+          .gourmet-search-section {
+            padding: 20px !important;
+          }
+          
+          .gourmet-map-container {
+            height: 300px !important;
+          }
+        }
+        
+        /* スマホ用 */
+        @media (max-width: 768px) {
+          /* 検索セクション */
+          .gourmet-search-section {
+            padding: 14px !important;
+            border-radius: 12px !important;
+          }
+          
+          /* ムードパネル */
+          .mood-panel-container {
+            margin: 0 -8px !important;
+          }
+          
+          /* 結果セクション */
+          .gourmet-results {
+            padding: 0 8px !important;
+          }
+          
+          /* 地図 */
+          .gourmet-map-container {
+            height: 250px !important;
+            border-radius: 10px !important;
+          }
+          
+          /* モーダル */
+          .gourmet-modal {
+            padding: 12px !important;
+          }
+          
+          .gourmet-modal-content {
+            border-radius: 12px !important;
+          }
+          
+          /* ナビボタン */
+          .gourmet-nav-btn {
+            width: 36px !important;
+            height: 36px !important;
+            font-size: 16px !important;
+          }
+          
+          /* 閉じるボタン */
+          .gourmet-close-btn {
+            width: 40px !important;
+            height: 40px !important;
+            font-size: 24px !important;
+          }
+          
+          /* フリーワード入力 */
+          .gourmet-freeword-input {
+            font-size: 16px !important;
+          }
+          
+          /* フッター */
+          .gourmet-footer {
+            padding: 12px !important;
+          }
+          
+          .gourmet-footer-btn {
+            padding: 10px 14px !important;
+            font-size: 0.8rem !important;
+          }
+        }
+        
+        /* 小さいスマホ用 */
+        @media (max-width: 480px) {
+          .gourmet-search-section {
+            padding: 10px !important;
+          }
+          
+          .gourmet-map-container {
+            height: 200px !important;
+          }
+          
+          .gourmet-footer-btn {
+            padding: 8px 10px !important;
+            font-size: 0.75rem !important;
+          }
+        }
+        
+        /* タッチデバイス用 */
+        @media (hover: none) {
+          .gourmet-card:hover {
+            transform: none !important;
+          }
+          
+          .gourmet-btn:hover {
+            transform: none !important;
+          }
+        }
+      `}</style>
     </>
   )
 }

@@ -402,3 +402,77 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleGetHistoryStats は検索履歴の統計情報を返す
+func handleGetHistoryStats(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "GET" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "GETメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	userID := db.DefaultUserID
+
+	stats, err := db.GetHistoryStats(userID)
+	if err != nil {
+		log.Printf("[統計取得] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "統計情報の取得に失敗しました"})
+		return
+	}
+
+	if stats == nil {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"totalSearches": 0,
+			"message":       "履歴がありません",
+		})
+		return
+	}
+
+	json.NewEncoder(w).Encode(stats)
+}
+
+// handleGetMapData はマイグルメマップ用のデータを返す
+func handleGetMapData(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "GET" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "GETメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	userID := db.DefaultUserID
+
+	mapData, err := db.GetMapData(userID)
+	if err != nil {
+		log.Printf("[マップデータ取得] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "マップデータの取得に失敗しました"})
+		return
+	}
+
+	if mapData == nil {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"markers":     []interface{}{},
+			"totalPlaces": 0,
+			"message":     "データがありません",
+		})
+		return
+	}
+
+	json.NewEncoder(w).Encode(mapData)
+}
