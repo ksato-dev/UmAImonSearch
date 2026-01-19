@@ -73,11 +73,14 @@ func main() {
 	http.HandleFunc("/api/gourmet/mood-tree", handleGetMoodTree)
 	http.HandleFunc("/api/gourmet/search-by-mood-path", handleSearchByMoodPath)
 
-	// 履歴・分析 API
-	http.HandleFunc("/api/history", handleGetHistories)
-	http.HandleFunc("/api/history/detail", handleGetHistoryDetail)
-	http.HandleFunc("/api/history/delete", handleDeleteHistory)
-	http.HandleFunc("/api/history/stats", handleGetHistoryStats)
+	// 保存店舗 API
+	http.HandleFunc("/api/saved-places", handleGetSavedPlaces)
+	http.HandleFunc("/api/saved-places/save", handleSavePlace)
+	http.HandleFunc("/api/saved-places/delete", handleDeleteSavedPlace)
+	http.HandleFunc("/api/saved-places/ids", handleGetSavedPlaceIDs)
+	http.HandleFunc("/api/saved-places/check", handleCheckSavedPlace)
+
+	// 分析・マップ API
 	http.HandleFunc("/api/history/map", handleGetMapData)
 	http.HandleFunc("/api/preference", handleGetPreference)
 	http.HandleFunc("/api/preference/analyze", handleAnalyzePreference)
@@ -86,6 +89,9 @@ func main() {
 	http.HandleFunc("/api/tree", handleGetTree)
 	http.HandleFunc("/api/tree/update", handleUpdateTree)
 	http.HandleFunc("/api/tree/add-freeword", handleAddFreeword)
+
+	// エリアマスター API
+	http.HandleFunc("/api/areas", handleGetAreas)
 
 	// CORS対応
 	handler := enableCORS(http.DefaultServeMux)
@@ -107,7 +113,7 @@ func enableCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, ngrok-skip-browser-warning")
 
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusOK)

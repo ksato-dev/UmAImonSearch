@@ -7,156 +7,12 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/logbii/hack1_sato/backend/db"
 	"github.com/logbii/hack1_sato/backend/vertexai"
 )
-
-// GetHistoriesRequest はリクエストパラメータ
-type GetHistoriesRequest struct {
-	Limit  int `json:"limit"`
-	Offset int `json:"offset"`
-}
-
-// GetHistoriesResponse は履歴一覧レスポンス
-type GetHistoriesResponse struct {
-	Histories  []db.SearchHistory `json:"histories"`
-	TotalCount int                `json:"totalCount"`
-}
-
-// handleGetHistories は検索履歴一覧を返す
-func handleGetHistories(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	if r.Method != "GET" {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "GETメソッドのみ対応"})
-		return
-	}
-
-	if !db.IsAvailable() {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
-		return
-	}
-
-	// クエリパラメータの取得
-	limit := 50
-	offset := 0
-	if l := r.URL.Query().Get("limit"); l != "" {
-		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 100 {
-			limit = parsed
-		}
-	}
-	if o := r.URL.Query().Get("offset"); o != "" {
-		if parsed, err := strconv.Atoi(o); err == nil && parsed >= 0 {
-			offset = parsed
-		}
-	}
-
-	// ユーザーIDは現状デフォルト（将来的にログイン情報から取得）
-	userID := db.DefaultUserID
-
-	histories, err := db.GetSearchHistories(userID, limit, offset)
-	if err != nil {
-		log.Printf("[履歴一覧] データベースエラー: %v", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "履歴の取得に失敗しました"})
-		return
-	}
-
-	totalCount, err := db.GetSearchHistoryCount(userID)
-	if err != nil {
-		log.Printf("[履歴一覧] カウントエラー: %v", err)
-		totalCount = len(histories)
-	}
-
-	json.NewEncoder(w).Encode(GetHistoriesResponse{
-		Histories:  histories,
-		TotalCount: totalCount,
-	})
-}
-
-// handleGetHistoryDetail は検索履歴の詳細を返す
-func handleGetHistoryDetail(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	if r.Method != "GET" {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "GETメソッドのみ対応"})
-		return
-	}
-
-	if !db.IsAvailable() {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
-		return
-	}
-
-	// IDの取得（パスから）
-	historyID := r.URL.Query().Get("id")
-	if historyID == "" {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "履歴IDが必要です"})
-		return
-	}
-
-	userID := db.DefaultUserID
-
-	history, err := db.GetSearchHistoryByID(historyID, userID)
-	if err != nil {
-		log.Printf("[履歴詳細] データベースエラー: %v", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "履歴の取得に失敗しました"})
-		return
-	}
-
-	if history == nil {
-		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "履歴が見つかりません"})
-		return
-	}
-
-	json.NewEncoder(w).Encode(history)
-}
-
-// handleDeleteHistory は検索履歴を削除する
-func handleDeleteHistory(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	if r.Method != "DELETE" {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "DELETEメソッドのみ対応"})
-		return
-	}
-
-	if !db.IsAvailable() {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
-		return
-	}
-
-	historyID := r.URL.Query().Get("id")
-	if historyID == "" {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "履歴IDが必要です"})
-		return
-	}
-
-	userID := db.DefaultUserID
-
-	if err := db.DeleteSearchHistory(historyID, userID); err != nil {
-		log.Printf("[履歴削除] データベースエラー: %v", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "履歴の削除に失敗しました"})
-		return
-	}
-
-	json.NewEncoder(w).Encode(SuccessResponse{Message: "履歴を削除しました"})
-}
 
 // handleGetPreference はユーザーの嗜好分析結果を返す
 func handleGetPreference(w http.ResponseWriter, r *http.Request) {
@@ -184,29 +40,28 @@ func handleGetPreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 保存店舗数を取得
+	savedCount, _ := db.GetSavedPlacesCount(userID)
+
 	if pref == nil {
-		// 分析がまだない場合
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"analyzed":       false,
-			"message":        "まだ分析が行われていません。履歴画面から分析を実行してください。",
-			"historyCount":   0,
-			"requiredCount":  5,
+			"analyzed":      false,
+			"message":       "まだ分析が行われていません。保存した店舗を元に分析を実行してください。",
+			"savedCount":    savedCount,
+			"requiredCount": 3,
 		})
 		return
 	}
 
-	// 履歴数も返す
-	historyCount, _ := db.GetSearchHistoryCount(userID)
-
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"analyzed":      true,
 		"preference":    pref,
-		"historyCount":  historyCount,
-		"requiredCount": 5,
+		"savedCount":    savedCount,
+		"requiredCount": 3,
 	})
 }
 
-// handleAnalyzePreference はユーザーの履歴を分析して嗜好を生成する
+// handleAnalyzePreference は保存した店舗を分析して嗜好を生成する
 func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
@@ -224,24 +79,23 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 
 	userID := db.DefaultUserID
 
-	// 履歴を取得
-	histories, err := db.GetAllSearchHistoriesForAnalysis(userID)
+	// 保存店舗を取得
+	places, err := db.GetAllSavedPlaces(userID)
 	if err != nil {
-		log.Printf("[嗜好分析] 履歴取得エラー: %v", err)
+		log.Printf("[嗜好分析] 店舗取得エラー: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "履歴の取得に失敗しました"})
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "保存店舗の取得に失敗しました"})
 		return
 	}
 
-	if len(histories) < 3 {
+	if len(places) < 3 {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(ErrorResponse{
-			Error: fmt.Sprintf("分析には最低3件の検索履歴が必要です（現在: %d件）", len(histories)),
+			Error: fmt.Sprintf("分析には最低3件の保存店舗が必要です（現在: %d件）", len(places)),
 		})
 		return
 	}
 
-	// Gemini APIで分析
 	geminiAPIKey := os.Getenv("GEMINI_API_KEY")
 	if geminiAPIKey == "" {
 		geminiAPIKey = os.Getenv("VERTEX_AI_API_KEY")
@@ -255,25 +109,47 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 
 	geminiClient := vertexai.NewGeminiClient(geminiAPIKey)
 
-	// 履歴データをプロンプト用にフォーマット
-	// JST (UTC+9) 固定オフセット
 	jst := time.FixedZone("JST", 9*60*60)
-	var historyData strings.Builder
-	historyData.WriteString(fmt.Sprintf("検索履歴（%d件）:\n\n", len(histories)))
-	for i, h := range histories {
-		jstTime := h.CreatedAt.In(jst)
-		historyData.WriteString(fmt.Sprintf("%d. 日時: %s\n", i+1, jstTime.Format("2006年1月2日 15:04")))
-		historyData.WriteString(fmt.Sprintf("   気分パス: %s\n", strings.Join(h.MoodPath, " → ")))
-		if len(h.Freewords) > 0 {
-			historyData.WriteString(fmt.Sprintf("   追加ワード: %s\n", strings.Join(h.Freewords, ", ")))
+	var placeData strings.Builder
+	placeData.WriteString(fmt.Sprintf("保存した店舗（%d件）:\n\n", len(places)))
+
+	genreCounts := make(map[string]int)
+	areaCounts := make(map[string]int)
+
+	for i, p := range places {
+		jstTime := p.CreatedAt.In(jst)
+		placeData.WriteString(fmt.Sprintf("%d. 店舗名: %s\n", i+1, p.PlaceName))
+		if p.PlaceType != "" {
+			genre := translatePlaceType(p.PlaceType)
+			placeData.WriteString(fmt.Sprintf("   ジャンル: %s\n", genre))
+			genreCounts[genre]++
 		}
-		if h.Address != "" {
-			historyData.WriteString(fmt.Sprintf("   検索場所: %s\n", h.Address))
+		if p.PlaceAddress != "" {
+			placeData.WriteString(fmt.Sprintf("   場所: %s\n", p.PlaceAddress))
+			area := extractAreaFromAddress(p.PlaceAddress)
+			if area != "" {
+				areaCounts[area]++
+			}
 		}
-		historyData.WriteString(fmt.Sprintf("   結果件数: %d件\n\n", h.ResultCount))
+		if p.PlaceRating != nil {
+			placeData.WriteString(fmt.Sprintf("   評価: %.1f\n", *p.PlaceRating))
+		}
+		placeData.WriteString(fmt.Sprintf("   保存日: %s\n\n", jstTime.Format("2006年1月2日")))
 	}
 
-	prompt := fmt.Sprintf(`あなたは食の嗜好分析の専門家です。以下のユーザーの検索履歴を分析し、このユーザーの食の好みを詳しく分析してください。
+	placeData.WriteString("\n【ジャンル分布】\n")
+	for genre, count := range genreCounts {
+		placeData.WriteString(fmt.Sprintf("- %s: %d件\n", genre, count))
+	}
+
+	if len(areaCounts) > 0 {
+		placeData.WriteString("\n【エリア分布】\n")
+		for area, count := range areaCounts {
+			placeData.WriteString(fmt.Sprintf("- %s: %d件\n", area, count))
+		}
+	}
+
+	prompt := fmt.Sprintf(`あなたは食の嗜好分析の専門家です。以下のユーザーが保存したお気に入りの店舗リストを分析し、このユーザーの食の好みを詳しく分析してください。
 
 %s
 
@@ -281,7 +157,6 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 {
   "preferenceSummary": "このユーザーの食の嗜好を2-3文で総括的に説明",
   "favoriteCuisines": ["好きそうな料理ジャンル1", "ジャンル2", "ジャンル3"],
-  "favoriteMoods": ["よく選ぶ気分・シチュエーション1", "シチュエーション2"],
   "tasteScores": {
     "spicy": 75,
     "sweet": 30,
@@ -291,28 +166,28 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
     "volume": 90
   },
   "insights": [
-    "具体的な洞察1（例: 週末は〇〇を好む傾向がある）",
+    "具体的な洞察1（例: 〇〇系の店舗を好む傾向がある）",
     "具体的な洞察2",
     "具体的な洞察3"
   ],
   "recommendations": [
-    "おすすめポイント1（検索時に活用できるアドバイス）",
+    "おすすめポイント1（この傾向から次に試すべき店舗タイプなど）",
     "おすすめポイント2"
   ]
 }
 
 注意事項：
-- 履歴のパターンから具体的な傾向を見つけてください
-- 時間帯や曜日のパターンがあれば言及してください
-- 場所の傾向があれば言及してください
-- tasteScoresは各項目を0-100の数値で評価してください
+- 保存された店舗のジャンル分布から傾向を見つけてください
+- エリアの傾向があれば言及してください
+- 評価の傾向があれば言及してください
+- tasteScoresは各項目を0-100の数値で、保存店舗の傾向から推測して評価してください
   - spicy: 辛いもの好き度
   - sweet: 甘いもの好き度
   - salty: しょっぱいもの好き度
   - sour: 酸っぱいもの好き度
   - healthy: ヘルシー志向度
-  - volume: 食べる量（少なめ=0〜たくさん食べたい=100）
-- 必ず有効なJSONを返してください`, historyData.String())
+  - volume: 食べる量（少なめ=0〜ガッツリ=100）
+- 必ず有効なJSONを返してください`, placeData.String())
 
 	ctx := context.Background()
 	responseText, err := geminiClient.GenerateText(ctx, prompt)
@@ -323,9 +198,8 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// JSONをパース
 	responseText = strings.TrimSpace(responseText)
-	if strings.HasPrefix(responseText, "```") {
+	if strings.HasPrefix(responseText, "\x60\x60\x60") {
 		startIdx := strings.Index(responseText, "{")
 		if startIdx != -1 {
 			endIdx := strings.LastIndex(responseText, "}")
@@ -348,7 +222,6 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 	type AnalysisResponse struct {
 		PreferenceSummary string      `json:"preferenceSummary"`
 		FavoriteCuisines  []string    `json:"favoriteCuisines"`
-		FavoriteMoods     []string    `json:"favoriteMoods"`
 		TasteScores       TasteScores `json:"tasteScores"`
 		Insights          []string    `json:"insights"`
 		Recommendations   []string    `json:"recommendations"`
@@ -362,14 +235,12 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// データベースに保存
 	now := time.Now()
 	pref := &db.UserPreference{
 		UserID:            userID,
-		AnalysisCount:     len(histories),
+		AnalysisCount:     len(places),
 		PreferenceSummary: analysisResp.PreferenceSummary,
 		FavoriteCuisines:  analysisResp.FavoriteCuisines,
-		FavoriteMoods:     analysisResp.FavoriteMoods,
 		TasteScores: &db.TasteScores{
 			Spicy:   analysisResp.TasteScores.Spicy,
 			Sweet:   analysisResp.TasteScores.Sweet,
@@ -390,53 +261,16 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("[嗜好分析] 分析完了: %d件の履歴を分析", len(histories))
+	log.Printf("[嗜好分析] 分析完了: %d件の保存店舗を分析", len(places))
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"success":           true,
-		"preference":        pref,
-		"tasteScores":       analysisResp.TasteScores,
-		"insights":          analysisResp.Insights,
-		"recommendations":   analysisResp.Recommendations,
-		"analyzedCount":     len(histories),
+		"success":         true,
+		"preference":      pref,
+		"tasteScores":     analysisResp.TasteScores,
+		"insights":        analysisResp.Insights,
+		"recommendations": analysisResp.Recommendations,
+		"analyzedCount":   len(places),
 	})
-}
-
-// handleGetHistoryStats は検索履歴の統計情報を返す
-func handleGetHistoryStats(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	if r.Method != "GET" {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "GETメソッドのみ対応"})
-		return
-	}
-
-	if !db.IsAvailable() {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
-		return
-	}
-
-	userID := db.DefaultUserID
-
-	stats, err := db.GetHistoryStats(userID)
-	if err != nil {
-		log.Printf("[統計取得] エラー: %v", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "統計情報の取得に失敗しました"})
-		return
-	}
-
-	if stats == nil {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"totalSearches": 0,
-			"message":       "履歴がありません",
-		})
-		return
-	}
-
-	json.NewEncoder(w).Encode(stats)
 }
 
 // handleGetMapData はマイグルメマップ用のデータを返す
@@ -475,4 +309,76 @@ func handleGetMapData(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(mapData)
+}
+
+func translatePlaceType(placeType string) string {
+	translations := map[string]string{
+		"restaurant":            "レストラン",
+		"cafe":                  "カフェ",
+		"bar":                   "バー",
+		"bakery":                "パン屋",
+		"japanese_restaurant":   "和食",
+		"chinese_restaurant":    "中華",
+		"italian_restaurant":    "イタリアン",
+		"french_restaurant":     "フレンチ",
+		"korean_restaurant":     "韓国料理",
+		"indian_restaurant":     "インド料理",
+		"thai_restaurant":       "タイ料理",
+		"vietnamese_restaurant": "ベトナム料理",
+		"ramen_restaurant":      "ラーメン",
+		"sushi_restaurant":      "寿司",
+		"steak_house":           "ステーキ",
+		"hamburger_restaurant":  "ハンバーガー",
+		"pizza_restaurant":      "ピザ",
+		"seafood_restaurant":    "シーフード",
+		"fast_food_restaurant":  "ファストフード",
+		"ice_cream_shop":        "アイス",
+		"dessert_shop":          "スイーツ",
+		"coffee_shop":           "コーヒー",
+	}
+	if translated, ok := translations[placeType]; ok {
+		return translated
+	}
+	return placeType
+}
+
+func extractAreaFromAddress(address string) string {
+	prefixes := []string{"東京都", "北海道", "大阪府", "京都府"}
+	for _, p := range prefixes {
+		if len(address) > len(p) && address[:len(p)] == p {
+			address = address[len(p):]
+			break
+		}
+	}
+	for i := 0; i < len(address)-3; i++ {
+		if address[i:i+3] == "県" {
+			address = address[i+3:]
+			break
+		}
+	}
+
+	r := []rune(address)
+	for i := 0; i < len(r); i++ {
+		char := string(r[i])
+		if char == "市" || char == "区" || char == "町" || char == "村" {
+			result := string(r[:i+1])
+			if char == "市" && i+1 < len(r) {
+				for j := i + 1; j < len(r); j++ {
+					if string(r[j]) == "区" {
+						result = string(r[:j+1])
+						break
+					}
+					if r[j] >= '0' && r[j] <= '9' {
+						break
+					}
+				}
+			}
+			return result
+		}
+	}
+
+	if len(r) > 10 {
+		return string(r[:10])
+	}
+	return address
 }

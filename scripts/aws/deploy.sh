@@ -345,6 +345,29 @@ echo "📊 コンテナの状態:"
 docker compose -f docker-compose.prod.yml ps
 DOCKERSSH
 
+    print_step "🗄️  Step 11: データベース初期化"
+    
+    echo "PostgreSQLの起動を待っています..."
+    for i in {1..30}; do
+        if ssh -i "${KEY_FILE}" -o StrictHostKeyChecking=no -o BatchMode=yes ec2-user@${PUBLIC_IP} \
+            "docker compose -f ~/umamonearch/docker-compose.prod.yml exec -T postgres pg_isready -U umamonearch" 2>/dev/null; then
+            echo ""
+            echo "✅ PostgreSQLが起動しました"
+            break
+        fi
+        if [ $i -eq 30 ]; then
+            echo ""
+            echo -e "${YELLOW}⚠️  PostgreSQLの起動確認がタイムアウトしました${NC}"
+        fi
+        echo -n "."
+        sleep 2
+    done
+    
+    echo "データベーススキーマを初期化中..."
+    ssh -i "${KEY_FILE}" -o StrictHostKeyChecking=no -o BatchMode=yes ec2-user@${PUBLIC_IP} \
+        "docker compose -f ~/umamonearch/docker-compose.prod.yml exec -T postgres psql -U umamonearch -d umamonearch < ~/umamonearch/backend/db/init.sql" 2>/dev/null
+    echo "✅ データベース初期化完了"
+
     print_step "✅ デプロイ完了！"
     echo ""
     echo -e "🌐 アプリURL: ${GREEN}http://${PUBLIC_IP}${NC}"

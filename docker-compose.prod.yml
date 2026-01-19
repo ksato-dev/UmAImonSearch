@@ -1,0 +1,120 @@
+# =============================================================================
+# 本番環境用 Docker Compose 設定
+# EC2 t3.micro (1GB RAM) で動作するよう最適化
+# nginx経由で80番ポートに統合（ngrok HTTPS対応）
+# =============================================================================
+
+services:
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: umamonearch-ngrok
+    restart: unless-stopped
+    command:
+      - "http"
+      - "http://nginx:80"
+      - "--log=stdout"
+    environment:
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN}
+    ports:
+      - "4040:4040"  # ngrok Web UI（URLを確認用）
+    depends_on:
+      - nginx
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+  nginx:
+    image: nginx:alpine
+    container_name: umamonearch-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    restart: unless-stopped
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: umamonearch-postgres
+    environment:
+      POSTGRES_USER: umamonearch
+      POSTGRES_PASSWORD: umamonearch_pass
+      POSTGRES_DB: umamonearch
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U umamonearch"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # メモリ制限（t3.microは1GB RAM）
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: umamonearch-backend
+    # ポートは公開せずnginx経由でアクセス
+    expose:
+      - "8080"
+    environment:
+      - PORT=8080
+      - DATABASE_URL=postgres://umamonearch:umamonearch_pass@postgres:5432/umamonearch?sslmode=disable
+    env_file:
+      - ./backend/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: umamonearch-frontend
+    # ポートは公開せずnginx経由でアクセス
+    expose:
+      - "3000"
+    environment:
+      - NODE_ENV=production
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  postgres_data:

@@ -1,102 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import '../globals.css'
-import { getApiUrl } from '../lib/config'
-
-// 統計データの型
-interface HistoryStats {
-  totalSearches: number
-  thisMonthSearches: number
-  lastMonthSearches: number
-  topMoods: { mood: string; count: number }[]
-  topKeywords: { keyword: string; count: number }[]
-  hourlyHeatmap: number[][]
-  timeSlotStats: {
-    morning: number
-    lunch: number
-    afternoon: number
-    dinner: number
-    night: number
-  }
-  weekdayStats: { day: string; count: number }[]
-  topAreas: { area: string; count: number }[]
-  monthlyTrend: { month: string; count: number }[]
-  averageResultCount: number
-  topPlaceTypes: { type: string; count: number }[]
-  // 偏り分析
-  biasAnalysis?: BiasAnalysis
-  // 冒険度スコア
-  adventureScore?: AdventureScore
-  // レコメンド
-  recommendations?: Recommendations
-}
-
-// 偏り分析の型
-interface BiasAnalysis {
-  topGenreRatio: number
-  topGenre: string
-  diversityScore: number
-  genreDistribution: { genre: string; ratio: number; count: number }[]
-  biasMessage: string
-  suggestions: string[]
-  repeatRatio: number
-  mostVisitedPlace?: string
-  mostVisitedCount: number
-}
-
-// 冒険度スコアの型
-interface AdventureScore {
-  score: number
-  gourmetType: string
-  gourmetTypeEmoji: string
-  scoreChange: number
-  newPlaceRatio: number
-  newGenreRatio: number
-  newAreaRatio: number
-  newPlacesThisMonth: number
-  newGenresThisMonth: number
-  newAreasThisMonth: number
-  message: string
-}
-
-// レコメンドの型
-interface Recommendations {
-  personalizedTips: PersonalizedTip[]
-  unexploredGenres: UnexploredGenre[]
-  unexploredAreas: string[]
-  contrastSuggestions: ContrastSuggestion[]
-}
-
-interface PersonalizedTip {
-  title: string
-  description: string
-  reason: string
-  icon: string
-  category: string
-}
-
-interface UnexploredGenre {
-  genre: string
-  relatedGenres: string[]
-  entryPoint: string
-  reason: string
-}
-
-interface ContrastSuggestion {
-  currentTrend: string
-  suggestion: string
-  reason: string
-}
+import { getApiUrl, apiFetch } from '../lib/config'
 
 // マップデータの型
 interface MapData {
   markers: MapMarker[]
-  areaHeatmap: AreaHeat[]
   centerLat: number
   centerLng: number
   totalPlaces: number
-  totalAreas: number
   genreBreakdown: GenreMapCount[]
 }
 
@@ -108,17 +21,10 @@ interface MapMarker {
   lng: number
   genre: string
   genreRaw: string
-  visitCount: number
-  lastVisit: string
   rating?: number
-}
-
-interface AreaHeat {
-  area: string
-  lat: number
-  lng: number
-  count: number
-  intensity: number
+  photoUrl?: string
+  googleMapsUri?: string
+  savedAt: string
 }
 
 interface GenreMapCount {
@@ -127,8 +33,8 @@ interface GenreMapCount {
   color: string
 }
 
-// 検索履歴の型
-interface SearchResultPlace {
+// 保存店舗の型
+interface SavedPlace {
   id: string
   placeId: string
   placeName: string
@@ -136,44 +42,26 @@ interface SearchResultPlace {
   placeRating?: number
   placeReviewCount?: number
   placeType?: string
-  aiReason?: string
-  aiConfidence: number
-  rankOrder: number
-}
-
-interface SearchHistory {
-  id: string
-  userId: string
-  moodPath: string[]
-  freewords: string[]
-  locationLat?: number
-  locationLng?: number
-  address?: string
-  resultCount: number
+  placeLat?: number
+  placeLng?: number
+  placePhone?: string
+  placeWebsite?: string
+  placeGoogleMapsUri?: string
+  photoUrl?: string
+  note?: string
   createdAt: string
-  places?: SearchResultPlace[]
 }
 
-// 嗜好分析結果の型
+// 嗜好分析の型
 interface UserPreference {
   id: string
-  userId: string
   analysisCount: number
   preferenceSummary?: string
   favoriteCuisines?: string[]
-  favoriteMoods?: string[]
   tasteScores?: TasteScores
   insights?: string[]
   recommendations?: string[]
   lastAnalyzedAt?: string
-}
-
-interface PreferenceResponse {
-  analyzed: boolean
-  preference?: UserPreference
-  historyCount: number
-  requiredCount: number
-  message?: string
 }
 
 interface TasteScores {
@@ -185,1876 +73,1090 @@ interface TasteScores {
   volume: number
 }
 
-interface AnalysisResult {
-  success: boolean
-  preference: UserPreference
-  tasteScores: TasteScores
-  insights: string[]
-  recommendations: string[]
-  analyzedCount: number
+// Leaflet型宣言
+declare const L: {
+  map: (element: HTMLElement, options?: Record<string, unknown>) => L.Map
+  tileLayer: (url: string, options?: Record<string, unknown>) => L.TileLayer
+  marker: (latlng: [number, number], options?: Record<string, unknown>) => L.Marker
+  divIcon: (options: Record<string, unknown>) => L.Icon
+  latLngBounds: (corners: [number, number][]) => L.LatLngBounds
+}
+declare namespace L {
+  interface Map {
+    setView: (center: [number, number], zoom: number) => Map
+    fitBounds: (bounds: LatLngBounds, options?: Record<string, unknown>) => Map
+    remove: () => void
+  }
+  interface TileLayer {
+    addTo: (map: Map) => TileLayer
+  }
+  interface Marker {
+    addTo: (map: Map) => Marker
+    bindPopup: (content: string, options?: Record<string, unknown>) => Marker
+    openPopup: () => Marker
+    on: (event: string, handler: () => void) => Marker
+  }
+  interface Icon {}
+  interface LatLngBounds {}
 }
 
-// タブの型
-type TabType = 'report' | 'history' | 'analysis'
-type ReportSubTab = 'basic' | 'insights' | 'recommend' | 'map'
-
 export default function HistoryPage() {
-  const [activeTab, setActiveTab] = useState<TabType>('report')
-  const [reportSubTab, setReportSubTab] = useState<ReportSubTab>('basic')
-  const [stats, setStats] = useState<HistoryStats | null>(null)
-  const [statsLoading, setStatsLoading] = useState(true)
+  const [activeTab, setActiveTab] = useState<'report' | 'history' | 'analysis'>('report')
+  
+  // マップデータ
   const [mapData, setMapData] = useState<MapData | null>(null)
   const [mapLoading, setMapLoading] = useState(false)
+  const mapContainerRef = useRef<HTMLDivElement>(null)
+  const mapInstanceRef = useRef<L.Map | null>(null)
+  const mapBoundsRef = useRef<L.LatLngBounds | null>(null)
+  const [selectedGenreFilter, setSelectedGenreFilter] = useState<string | null>(null)
+  const markersRef = useRef<L.Marker[]>([])
   
-  const [histories, setHistories] = useState<SearchHistory[]>([])
-  const [totalCount, setTotalCount] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  // 保存店舗
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([])
+  const [placesLoading, setPlacesLoading] = useState(false)
+  const [totalPlaces, setTotalPlaces] = useState(0)
   
-  // 詳細表示
-  const [selectedHistory, setSelectedHistory] = useState<SearchHistory | null>(null)
-  const [detailLoading, setDetailLoading] = useState(false)
-  
-  // 分析関連
-  const [preference, setPreference] = useState<PreferenceResponse | null>(null)
+  // AI分析
+  const [preference, setPreference] = useState<UserPreference | null>(null)
+  const [preferenceLoading, setPreferenceLoading] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
-  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
-  const [showAnalysisModal, setShowAnalysisModal] = useState(false)
+  const [savedCount, setSavedCount] = useState(0)
 
-  // 削除確認
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  // 手動入力モーダル
+  const [showAddModal, setShowAddModal] = useState(false)
+  const [addingPlace, setAddingPlace] = useState(false)
+  const [manualForm, setManualForm] = useState({
+    placeName: '',
+    prefecture: '',
+    city: '',
+    town: '',
+    lat: null as number | null,
+    lng: null as number | null,
+    placeType: 'restaurant',
+    placeRating: '',
+    note: ''
+  })
 
-  // 統計データを取得
-  const fetchStats = async () => {
+  // 編集モーダル
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [editingPlace, setEditingPlace] = useState<SavedPlace | null>(null)
+  const [editForm, setEditForm] = useState({
+    placeName: '',
+    placeAddress: '',
+    placeType: '',
+    placeRating: '',
+    note: ''
+  })
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  // 店舗検索機能
+  const [searchKeyword, setSearchKeyword] = useState('')
+  const [searchResults, setSearchResults] = useState<Array<{
+    id: string
+    name: string
+    address: string
+    lat: number
+    lng: number
+    rating?: number
+    types?: string[]
+    photos?: string[]
+  }>>([])
+  const [searching, setSearching] = useState(false)
+  const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string>('')
+  const [availablePhotos, setAvailablePhotos] = useState<string[]>([])
+
+  // 住所選択用データ（HeartRails Geo APIから取得）
+  const [prefectures, setPrefectures] = useState<string[]>([])
+  const [cities, setCities] = useState<string[]>([])
+  const [towns, setTowns] = useState<{ name: string; lat: number; lng: number }[]>([])
+  const [loadingGeo, setLoadingGeo] = useState(false)
+
+  // 都道府県一覧を取得
+  const fetchPrefectures = async () => {
     try {
-      setStatsLoading(true)
-      const response = await fetch(`${getApiUrl()}/api/history/stats`)
-      if (!response.ok) throw new Error('統計の取得に失敗しました')
-      const data = await response.json()
-      setStats(data)
+      const res = await fetch('https://geoapi.heartrails.com/api/json?method=getPrefectures')
+      const data = await res.json()
+      if (data.response?.prefecture) {
+        setPrefectures(data.response.prefecture)
+      }
     } catch (err) {
-      console.error('統計取得エラー:', err)
+      console.error('都道府県取得エラー:', err)
+    }
+  }
+
+  // 市区町村一覧を取得
+  interface CityData {
+    city: string
+    lat: number
+    lng: number
+  }
+  const [citiesData, setCitiesData] = useState<CityData[]>([])
+  
+  const fetchCities = async (prefecture: string) => {
+    if (!prefecture) {
+      setCities([])
+      setCitiesData([])
+      return
+    }
+    setLoadingGeo(true)
+    try {
+      const res = await fetch(`https://geoapi.heartrails.com/api/json?method=getCities&prefecture=${encodeURIComponent(prefecture)}`)
+      const data = await res.json()
+      if (data.response?.location) {
+        // 緯度経度付きで保存（数値に変換）
+        const cityDataList = data.response.location.map((loc: { city: string; x: string | number; y: string | number }) => ({
+          city: loc.city,
+          lat: Number(loc.y),
+          lng: Number(loc.x)
+        }))
+        setCitiesData(cityDataList)
+        
+        // 重複を除去した市区町村名リスト
+        const cityNames = data.response.location.map((loc: { city: string }) => loc.city)
+        setCities([...new Set(cityNames)] as string[])
+      }
+    } catch (err) {
+      console.error('市区町村取得エラー:', err)
     } finally {
-      setStatsLoading(false)
+      setLoadingGeo(false)
+    }
+  }
+
+  // 町域一覧を取得（緯度経度付き）
+  const fetchTowns = async (prefecture: string, city: string) => {
+    if (!prefecture || !city) {
+      setTowns([])
+      return
+    }
+    setLoadingGeo(true)
+    try {
+      const res = await fetch(`https://geoapi.heartrails.com/api/json?method=getTowns&prefecture=${encodeURIComponent(prefecture)}&city=${encodeURIComponent(city)}`)
+      const data = await res.json()
+      if (data.response?.location) {
+        const townData = data.response.location.map((loc: { town: string; x: string | number; y: string | number }) => ({
+          name: loc.town,
+          lat: Number(loc.y),  // y = 緯度
+          lng: Number(loc.x)   // x = 経度
+        }))
+        setTowns(townData)
+      }
+    } catch (err) {
+      console.error('町域取得エラー:', err)
+    } finally {
+      setLoadingGeo(false)
+    }
+  }
+
+  // モーダルを開いたときに都道府県を取得
+  useEffect(() => {
+    if (showAddModal && prefectures.length === 0) {
+      fetchPrefectures()
+    }
+  }, [showAddModal, prefectures.length])
+
+  // 地図を初期表示にリセット
+  const resetMapView = () => {
+    if (mapInstanceRef.current && mapBoundsRef.current) {
+      mapInstanceRef.current.fitBounds(mapBoundsRef.current, { padding: [50, 50], maxZoom: 15 })
+    }
+  }
+
+  // ズームイン
+  const zoomIn = () => {
+    if (mapInstanceRef.current) {
+      const currentZoom = (mapInstanceRef.current as unknown as { getZoom: () => number }).getZoom()
+      ;(mapInstanceRef.current as unknown as { setZoom: (z: number) => void }).setZoom(currentZoom + 1)
+    }
+  }
+
+  // ズームアウト
+  const zoomOut = () => {
+    if (mapInstanceRef.current) {
+      const currentZoom = (mapInstanceRef.current as unknown as { getZoom: () => number }).getZoom()
+      ;(mapInstanceRef.current as unknown as { setZoom: (z: number) => void }).setZoom(currentZoom - 1)
     }
   }
 
   // マップデータを取得
   const fetchMapData = async () => {
+    setMapLoading(true)
     try {
-      setMapLoading(true)
-      const response = await fetch(`${getApiUrl()}/api/history/map`)
-      if (!response.ok) throw new Error('マップデータの取得に失敗しました')
+      const response = await apiFetch('/api/history/map')
       const data = await response.json()
       setMapData(data)
-    } catch (err) {
-      console.error('マップデータ取得エラー:', err)
+    } catch (error) {
+      console.error('マップデータ取得エラー:', error)
     } finally {
       setMapLoading(false)
     }
   }
 
-  // 履歴一覧を取得
-  const fetchHistories = async () => {
+  // 保存店舗を取得
+  const fetchSavedPlaces = async () => {
+    setPlacesLoading(true)
     try {
-      setLoading(true)
-      const response = await fetch(`${getApiUrl()}/api/history?limit=50`)
-      if (!response.ok) throw new Error('履歴の取得に失敗しました')
+      const response = await apiFetch('/api/saved-places?limit=100')
       const data = await response.json()
-      setHistories(data.histories || [])
-      setTotalCount(data.totalCount || 0)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'エラーが発生しました')
+      setSavedPlaces(data.places || [])
+      setTotalPlaces(data.totalCount || 0)
+    } catch (error) {
+      console.error('保存店舗取得エラー:', error)
     } finally {
-      setLoading(false)
+      setPlacesLoading(false)
     }
   }
 
-  // 嗜好データを取得
+  // 嗜好分析を取得
   const fetchPreference = async () => {
+    setPreferenceLoading(true)
     try {
-      const response = await fetch(`${getApiUrl()}/api/preference`)
-      if (!response.ok) throw new Error('嗜好データの取得に失敗しました')
+      const response = await apiFetch('/api/preference')
       const data = await response.json()
-      setPreference(data)
-    } catch (err) {
-      console.error('嗜好データ取得エラー:', err)
-    }
-  }
-
-  // 詳細を取得
-  const fetchDetail = async (historyId: string) => {
-    try {
-      setDetailLoading(true)
-      const response = await fetch(`${getApiUrl()}/api/history/detail?id=${historyId}`)
-      if (!response.ok) throw new Error('詳細の取得に失敗しました')
-      const data = await response.json()
-      setSelectedHistory(data)
-    } catch (err) {
-      console.error('詳細取得エラー:', err)
+      if (data.analyzed) {
+        setPreference(data.preference)
+      } else {
+        setPreference(null)
+      }
+      setSavedCount(data.savedCount || 0)
+    } catch (error) {
+      console.error('嗜好取得エラー:', error)
     } finally {
-      setDetailLoading(false)
+      setPreferenceLoading(false)
     }
   }
 
-  // 履歴を削除
-  const deleteHistory = async (historyId: string) => {
-    try {
-      const response = await fetch(`${getApiUrl()}/api/history/delete?id=${historyId}`, {
-        method: 'DELETE'
-      })
-      if (!response.ok) throw new Error('削除に失敗しました')
-      
-      setHistories(prev => prev.filter(h => h.id !== historyId))
-      setTotalCount(prev => prev - 1)
-      setDeleteConfirm(null)
-      
-      if (selectedHistory?.id === historyId) {
-        setSelectedHistory(null)
-      }
-      
-      // 統計も再取得
-      fetchStats()
-    } catch (err) {
-      console.error('削除エラー:', err)
-    }
-  }
-
-  // 分析を実行
+  // AI分析を実行
   const runAnalysis = async () => {
+    setAnalyzing(true)
     try {
-      setAnalyzing(true)
-      const response = await fetch(`${getApiUrl()}/api/preference/analyze`, {
-        method: 'POST'
+      const apiUrl = getApiUrl()
+      const response = await fetch(`${apiUrl}/api/preference/analyze`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        }
       })
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error || '分析に失敗しました')
-      }
       const data = await response.json()
-      setAnalysisResult(data)
-      setShowAnalysisModal(true)
-      await fetchPreference()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '分析中にエラーが発生しました')
+      if (data.success) {
+        setPreference(data.preference)
+      } else {
+        alert(data.error || '分析に失敗しました')
+      }
+    } catch (error) {
+      console.error('分析エラー:', error)
+      alert('分析中にエラーが発生しました')
     } finally {
       setAnalyzing(false)
     }
   }
 
+  // 店舗を削除
+  const deleteSavedPlace = async (placeId: string) => {
+    if (!confirm('この店舗を削除しますか？')) return
+    
+    try {
+      const apiUrl = getApiUrl()
+      await fetch(`${apiUrl}/api/saved-places/delete?placeId=${encodeURIComponent(placeId)}`, {
+        method: 'DELETE',
+        headers: { 'ngrok-skip-browser-warning': 'true' }
+      })
+      setSavedPlaces(prev => prev.filter(p => p.placeId !== placeId))
+      setTotalPlaces(prev => prev - 1)
+    } catch (error) {
+      console.error('削除エラー:', error)
+    }
+  }
+
+  // 編集を開始
+  const startEditing = (place: SavedPlace) => {
+    setEditingPlace(place)
+    setEditForm({
+      placeName: place.placeName,
+      placeAddress: place.placeAddress || '',
+      placeType: place.placeType || 'restaurant',
+      placeRating: place.placeRating ? String(place.placeRating) : '',
+      note: place.note || ''
+    })
+    setShowEditModal(true)
+  }
+
+  // 編集を保存
+  const saveEdit = async () => {
+    if (!editingPlace) return
+    
+    setSavingEdit(true)
+    try {
+      const apiUrl = getApiUrl()
+      const requestBody: Record<string, unknown> = {
+        placeId: editingPlace.placeId,
+        placeName: editForm.placeName.trim(),
+      }
+      if (editForm.placeAddress) requestBody.placeAddress = editForm.placeAddress
+      if (editForm.placeType) requestBody.placeType = editForm.placeType
+      if (editForm.placeRating) requestBody.placeRating = parseFloat(editForm.placeRating)
+      if (editingPlace.placeLat) requestBody.placeLat = editingPlace.placeLat
+      if (editingPlace.placeLng) requestBody.placeLng = editingPlace.placeLng
+      if (editForm.note.trim()) requestBody.note = editForm.note.trim()
+      if (editingPlace.placePhone) requestBody.placePhone = editingPlace.placePhone
+      if (editingPlace.placeWebsite) requestBody.placeWebsite = editingPlace.placeWebsite
+      if (editingPlace.placeGoogleMapsUri) requestBody.placeGoogleMapsUri = editingPlace.placeGoogleMapsUri
+      if (editingPlace.photoUrl) requestBody.photoUrl = editingPlace.photoUrl
+
+      const response = await fetch(`${apiUrl}/api/saved-places/save`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        },
+        body: JSON.stringify(requestBody)
+      })
+
+      if (!response.ok) {
+        throw new Error('更新に失敗しました')
+      }
+
+      // ローカル状態を更新
+      setSavedPlaces(prev => prev.map(p => 
+        p.placeId === editingPlace.placeId 
+          ? {
+              ...p,
+              placeName: editForm.placeName.trim(),
+              placeAddress: editForm.placeAddress,
+              placeType: editForm.placeType,
+              placeRating: editForm.placeRating ? parseFloat(editForm.placeRating) : undefined,
+              note: editForm.note.trim()
+            }
+          : p
+      ))
+
+      setShowEditModal(false)
+      setEditingPlace(null)
+      
+      // マップデータも更新
+      fetchMapData()
+    } catch (error) {
+      console.error('更新エラー:', error)
+      alert('更新に失敗しました')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  // キーワードで店舗を検索
+  const searchPlaces = async () => {
+    if (!searchKeyword.trim()) return
+    
+    setSearching(true)
+    setSearchResults([])
+    try {
+      const response = await apiFetch(`/api/google/search?query=${encodeURIComponent(searchKeyword)}&max=3`)
+      const data = await response.json()
+      
+      if (data.places && data.places.length > 0) {
+        const results = data.places.slice(0, 3).map((place: {
+          id: string
+          displayName: { text: string }
+          formattedAddress: string
+          location: { latitude: number; longitude: number }
+          rating?: number
+          types?: string[]
+          photos?: Array<{ url?: string }>
+        }) => ({
+          id: place.id,
+          name: place.displayName?.text || '',
+          address: place.formattedAddress || '',
+          lat: place.location?.latitude || 0,
+          lng: place.location?.longitude || 0,
+          rating: place.rating,
+          types: place.types,
+          photos: place.photos?.map(p => p.url).filter((url): url is string => !!url) || []
+        }))
+        setSearchResults(results)
+      }
+    } catch (error) {
+      console.error('検索エラー:', error)
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  // 検索結果から選択して自動入力
+  const selectSearchResult = (result: typeof searchResults[0]) => {
+    // 住所から都道府県・市区町村を抽出
+    // 形式例: "日本、〒150-0041 東京都渋谷区神南1丁目2−3"
+    let cleanAddress = result.address
+    // 「日本、〒XXX-XXXX 」を除去
+    cleanAddress = cleanAddress.replace(/^日本、〒[\d-]+\s*/, '')
+    // 「〒XXX-XXXX 」を除去
+    cleanAddress = cleanAddress.replace(/^〒[\d-]+\s*/, '')
+    
+    // 都道府県を抽出
+    let prefecture = ''
+    let city = ''
+    let town = ''
+    
+    // 都道府県パターン
+    const prefMatch = cleanAddress.match(/^(東京都|北海道|大阪府|京都府|.+?県)/)
+    if (prefMatch) {
+      prefecture = prefMatch[1]
+      cleanAddress = cleanAddress.slice(prefecture.length)
+    }
+    
+    // 市区町村パターン（市、区、郡XX町/村）
+    const cityMatch = cleanAddress.match(/^(.+?(?:市|区|郡.+?(?:町|村)))/)
+    if (cityMatch) {
+      city = cityMatch[1]
+      cleanAddress = cleanAddress.slice(city.length)
+    }
+    
+    // 残りを町名として扱う（番地の前まで）
+    const townMatch = cleanAddress.match(/^(.+?)(?:\d|$)/)
+    if (townMatch && townMatch[1]) {
+      town = townMatch[1].trim()
+    }
+
+    // placeTypeを判定
+    let placeType = 'restaurant'
+    if (result.types) {
+      if (result.types.includes('ramen_restaurant')) placeType = 'ramen_restaurant'
+      else if (result.types.includes('sushi_restaurant')) placeType = 'sushi_restaurant'
+      else if (result.types.includes('japanese_restaurant')) placeType = 'japanese_restaurant'
+      else if (result.types.includes('chinese_restaurant')) placeType = 'chinese_restaurant'
+      else if (result.types.includes('italian_restaurant')) placeType = 'italian_restaurant'
+      else if (result.types.includes('korean_restaurant')) placeType = 'korean_restaurant'
+      else if (result.types.includes('cafe')) placeType = 'cafe'
+      else if (result.types.includes('bar')) placeType = 'bar'
+    }
+
+    setManualForm(prev => ({
+      ...prev,
+      placeName: result.name,
+      prefecture,
+      city,
+      town,
+      lat: result.lat,
+      lng: result.lng,
+      placeType,
+      placeRating: result.rating ? String(result.rating) : ''
+    }))
+
+    // 写真がある場合は最初の写真を選択、写真リストも保持
+    if (result.photos && result.photos.length > 0) {
+      setAvailablePhotos(result.photos)
+      setSelectedPhotoUrl(result.photos[0])
+    } else {
+      setAvailablePhotos([])
+      setSelectedPhotoUrl('')
+    }
+
+    // 都道府県・市区町村のプルダウン選択状態はリセット（直接入力された値が優先）
+    setPrefectures([])
+    setCities([])
+    setCitiesData([])
+    setTowns([])
+    
+    setSearchKeyword('')
+    setSearchResults([])
+  }
+
+  // 手動で店舗を追加
+  const handleAddManualPlace = async () => {
+    if (!manualForm.placeName.trim()) {
+      alert('店舗名を入力してください')
+      return
+    }
+
+    setAddingPlace(true)
+    try {
+      const apiUrl = getApiUrl()
+      const placeId = `manual_${Date.now()}_${Math.random().toString(36).slice(2)}`
+      
+      // 住所を組み合わせて作成
+      const addressParts = [manualForm.prefecture, manualForm.city, manualForm.town].filter(Boolean)
+      const placeAddress = addressParts.length > 0 ? addressParts.join('') : undefined
+
+      // 送信データを構築（undefinedは除外される）
+      const requestBody: Record<string, unknown> = {
+        placeId,
+        placeName: manualForm.placeName.trim(),
+      }
+      if (placeAddress) requestBody.placeAddress = placeAddress
+      if (manualForm.placeType) requestBody.placeType = manualForm.placeType
+      if (manualForm.placeRating) requestBody.placeRating = parseFloat(manualForm.placeRating)
+      if (manualForm.lat !== null) requestBody.placeLat = Number(manualForm.lat)
+      if (manualForm.lng !== null) requestBody.placeLng = Number(manualForm.lng)
+      if (manualForm.note.trim()) requestBody.note = manualForm.note.trim()
+      if (selectedPhotoUrl) requestBody.photoUrl = selectedPhotoUrl
+
+      console.log('送信データ:', JSON.stringify(requestBody))
+
+      const response = await fetch(`${apiUrl}/api/saved-places/save`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        },
+        body: JSON.stringify(requestBody)
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null)
+        console.error('保存エラー:', response.status, errorData)
+        throw new Error(errorData?.error || '保存に失敗しました')
+      }
+
+      // フォームをリセット
+      setManualForm({
+        placeName: '',
+        prefecture: '',
+        city: '',
+        town: '',
+        lat: null,
+        lng: null,
+        placeType: 'restaurant',
+        placeRating: '',
+        note: ''
+      })
+      setCities([])
+      setCitiesData([])
+      setTowns([])
+      setSearchKeyword('')
+      setSearchResults([])
+      setSelectedPhotoUrl('')
+      setAvailablePhotos([])
+      setShowAddModal(false)
+      
+      // 一覧を再読み込み
+      fetchSavedPlaces()
+      fetchMapData()
+    } catch (error) {
+      console.error('保存エラー:', error)
+      alert(error instanceof Error ? error.message : '保存に失敗しました')
+    } finally {
+      setAddingPlace(false)
+    }
+  }
+
+  // 初期読み込み
   useEffect(() => {
-    fetchStats()
-    fetchHistories()
+    fetchMapData()
+    fetchSavedPlaces()
     fetchPreference()
   }, [])
 
-  // マップタブ選択時にデータ取得
+  // Leafletスクリプトを読み込み
   useEffect(() => {
-    if (reportSubTab === 'map' && !mapData && !mapLoading) {
-      fetchMapData()
-    }
-  }, [reportSubTab])
+    if (typeof window !== 'undefined' && !document.getElementById('leaflet-css')) {
+      const link = document.createElement('link')
+      link.id = 'leaflet-css'
+      link.rel = 'stylesheet'
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+      document.head.appendChild(link)
 
-  // 日時フォーマット
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr)
-    return date.toLocaleDateString('ja-JP', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
+      const script = document.createElement('script')
+      script.id = 'leaflet-js'
+      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+      script.async = true
+      document.head.appendChild(script)
+    }
+  }, [])
+
+  // マップを初期化
+  useEffect(() => {
+    if (activeTab !== 'report' || !mapData || mapData.totalPlaces === 0) return
+    if (!mapContainerRef.current || !window.L) return
+
+    // 既存のマップをクリーンアップ
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.remove()
+      mapInstanceRef.current = null
+    }
+
+    const map = L.map(mapContainerRef.current, {
+      scrollWheelZoom: true,
+      zoomControl: true,
+      dragging: true
     })
-  }
 
-  // 月を日本語に変換
-  const formatMonth = (monthStr: string) => {
-    const [year, month] = monthStr.split('-')
-    return `${parseInt(month)}月`
-  }
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map)
 
-  // ジャンル別の色を取得
-  const getGenreColor = (genreRaw: string): string => {
-    const colors: Record<string, string> = {
-      'japanese_restaurant': '#dc2626',
-      'chinese_restaurant': '#ea580c',
-      'italian_restaurant': '#16a34a',
-      'french_restaurant': '#2563eb',
-      'korean_restaurant': '#9333ea',
-      'ramen_restaurant': '#eab308',
-      'cafe': '#8b5cf6',
-      'bar': '#6366f1',
-      'ice_cream_shop': '#ec4899',
-      'dessert_shop': '#f472b6',
-      'indian_restaurant': '#f97316',
-      'thai_restaurant': '#84cc16'
+    // ジャンルから色を取得する関数
+    const getGenreColor = (genre: string): string => {
+      const genreInfo = mapData.genreBreakdown.find(g => g.genre === genre)
+      return genreInfo?.color || '#f59e0b'
     }
-    return colors[genreRaw] || '#6b7280'
-  }
 
-  // ジャンル別の絵文字を取得
-  const getGenreEmoji = (genreRaw: string): string => {
-    const emojis: Record<string, string> = {
-      'japanese_restaurant': '🍣',
-      'chinese_restaurant': '🥟',
-      'italian_restaurant': '🍝',
-      'french_restaurant': '🥐',
-      'korean_restaurant': '🥘',
-      'ramen_restaurant': '🍜',
-      'cafe': '☕',
-      'bar': '🍸',
-      'ice_cream_shop': '🍨',
-      'dessert_shop': '🧁',
-      'indian_restaurant': '🍛',
-      'thai_restaurant': '🍲',
-      'restaurant': '🍽️'
-    }
-    return emojis[genreRaw] || '📍'
-  }
-
-  // 時間帯の名前を取得
-  const getTimeSlotName = (slot: string) => {
-    const names: Record<string, string> = {
-      morning: '朝食',
-      lunch: 'ランチ',
-      afternoon: 'おやつ',
-      dinner: 'ディナー',
-      night: '深夜'
-    }
-    return names[slot] || slot
-  }
-
-  // 時間帯の絵文字
-  const getTimeSlotEmoji = (slot: string) => {
-    const emojis: Record<string, string> = {
-      morning: '🌅',
-      lunch: '☀️',
-      afternoon: '🍵',
-      dinner: '🌙',
-      night: '🌃'
-    }
-    return emojis[slot] || '🍽️'
-  }
-
-  // ワードパスを表示用に整形
-  const formatMoodPath = (moodPath: string[], freewords: string[]) => {
-    const allWords = [...moodPath, ...freewords]
-    return allWords.join(' → ')
-  }
-
-  // レーダーチャートコンポーネント
-  const RadarChart = ({ scores }: { scores: TasteScores }) => {
-    const labels = [
-      { key: 'spicy', label: '辛さ', emoji: '🌶️' },
-      { key: 'sweet', label: '甘さ', emoji: '🍰' },
-      { key: 'salty', label: 'しょっぱさ', emoji: '🧂' },
-      { key: 'sour', label: '酸っぱさ', emoji: '🍋' },
-      { key: 'healthy', label: 'ヘルシー', emoji: '🥗' },
-      { key: 'volume', label: '量', emoji: '🍚' },
-    ]
+    // マーカーを追加してboundsを計算
+    const bounds: [number, number][] = []
+    markersRef.current = []
     
-    const centerX = 140
-    const centerY = 140
-    const maxRadius = 80
-    const angleStep = (Math.PI * 2) / labels.length
+    // フィルタリングされたマーカー
+    const filteredMarkers = selectedGenreFilter 
+      ? mapData.markers.filter(m => m.genre === selectedGenreFilter)
+      : mapData.markers
     
-    const getPoint = (index: number, value: number) => {
-      const angle = angleStep * index - Math.PI / 2
-      const radius = (value / 100) * maxRadius
-      return {
-        x: centerX + radius * Math.cos(angle),
-        y: centerY + radius * Math.sin(angle)
+    filteredMarkers.forEach((marker, index) => {
+      bounds.push([marker.lat, marker.lng])
+      
+      const markerColor = getGenreColor(marker.genre)
+      // 色を少し暗くした版を作成
+      const darkerColor = markerColor.replace(/^#/, '')
+      const r = Math.max(0, parseInt(darkerColor.slice(0, 2), 16) - 30)
+      const g = Math.max(0, parseInt(darkerColor.slice(2, 4), 16) - 30)
+      const b = Math.max(0, parseInt(darkerColor.slice(4, 6), 16) - 30)
+      const gradientEnd = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
+      
+      const icon = L.divIcon({
+        className: 'custom-marker',
+        html: `<div style="
+          background: linear-gradient(135deg, ${markerColor} 0%, ${gradientEnd} 100%);
+          color: white;
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-weight: bold;
+          font-size: 13px;
+          border: 3px solid white;
+          box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+          cursor: pointer;
+          transition: transform 0.2s;
+        ">${index + 1}</div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16]
+      })
+
+      // タッチデバイス判定
+      const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0
+      
+      // スマホ用にコンパクトなレイアウト
+      const popupContent = `
+        <div class="map-popup-content" style="min-width: ${isTouchDevice ? '180px' : '200px'}; max-width: ${isTouchDevice ? '220px' : '280px'}; padding: 4px;">
+          ${marker.photoUrl ? `
+            <div style="margin: -4px -4px 8px -4px; border-radius: 6px 6px 0 0; overflow: hidden;">
+              <img src="${marker.photoUrl}" alt="${marker.placeName}" 
+                   style="width: 100%; height: ${isTouchDevice ? '70px' : '100px'}; object-fit: cover; display: block;"
+                   onerror="this.parentElement.style.display='none'" />
+            </div>
+          ` : ''}
+          <h4 style="margin: 0 0 6px 0; font-size: ${isTouchDevice ? '13px' : '14px'}; font-weight: bold; color: #1f2937; line-height: 1.3;">${marker.placeName}</h4>
+          <p style="margin: 0 0 4px 0; font-size: ${isTouchDevice ? '10px' : '11px'}; color: #6b7280;">
+            <span style="background: ${markerColor}20; color: ${markerColor}; padding: 2px 5px; border-radius: 4px; font-weight: bold; font-size: ${isTouchDevice ? '9px' : '10px'};">${marker.genre}</span>
+            ${marker.rating ? `<span style="margin-left: 6px; color: #f59e0b; font-weight: bold;">⭐ ${marker.rating.toFixed(1)}</span>` : ''}
+          </p>
+          ${marker.placeAddress && !isTouchDevice ? `<p style="margin: 0 0 4px 0; font-size: 10px; color: #6b7280; line-height: 1.3;">📍 ${marker.placeAddress}</p>` : ''}
+          <p style="margin: 0 0 8px 0; font-size: ${isTouchDevice ? '9px' : '10px'}; color: #9ca3af;">保存: ${marker.savedAt}</p>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            ${marker.googleMapsUri || (marker.lat && marker.lng) ? `
+              <a href="${marker.googleMapsUri || `https://www.google.com/maps/search/?api=1&query=${marker.lat},${marker.lng}`}" target="_blank" rel="noopener noreferrer" 
+                 style="flex: 1; min-width: 70px; padding: ${isTouchDevice ? '6px 8px' : '7px 10px'}; background: #4285f4; color: white; 
+                        text-decoration: none; border-radius: 5px; font-size: ${isTouchDevice ? '10px' : '11px'}; font-weight: bold; text-align: center;">
+                Google
+              </a>
+            ` : ''}
+            <button onclick="window.editPlaceFromMap('${marker.placeId}')" 
+                    style="flex: 1; min-width: 50px; padding: ${isTouchDevice ? '6px 8px' : '7px 10px'}; background: #dbeafe; color: #1d4ed8; border: none; 
+                           border-radius: 5px; font-size: ${isTouchDevice ? '10px' : '11px'}; font-weight: bold; cursor: pointer;">
+              編集
+            </button>
+          </div>
+        </div>
+      `
+
+      const leafletMarker = L.marker([marker.lat, marker.lng], { icon })
+        .addTo(map)
+        .bindPopup(popupContent, { 
+          maxWidth: isTouchDevice ? 230 : 300, 
+          minWidth: isTouchDevice ? 180 : 200,
+          autoPan: true,
+          autoPanPadding: [20, 20]
+        })
+      
+      markersRef.current.push(leafletMarker)
+      
+      // ホバーでポップアップを開く（PCのみ）
+      if (!isTouchDevice) {
+        leafletMarker.on('mouseover', () => {
+          leafletMarker.openPopup()
+        })
+      }
+    })
+
+    // 全マーカーが見えるように調整
+    if (bounds.length > 0) {
+      const latLngBounds = L.latLngBounds(bounds)
+      map.fitBounds(latLngBounds, { padding: [50, 50], maxZoom: 15 })
+      mapBoundsRef.current = latLngBounds  // boundsを保存
+    } else {
+      map.setView([mapData.centerLat, mapData.centerLng], 13)
+    }
+
+    mapInstanceRef.current = map
+
+    return () => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove()
+        mapInstanceRef.current = null
+      }
+      markersRef.current = []
+    }
+  }, [activeTab, mapData, selectedGenreFilter])
+
+  // マップポップアップから編集を開始するためのグローバル関数を設定
+  useEffect(() => {
+    const editHandler = (placeId: string) => {
+      console.log('editPlaceFromMap called with:', placeId)
+      console.log('savedPlaces:', savedPlaces)
+      console.log('mapData markers:', mapData?.markers)
+      
+      // savedPlacesからplace情報を取得して編集モーダルを開く
+      const place = savedPlaces.find(p => p.placeId === placeId)
+      console.log('found place:', place)
+      
+      if (place) {
+        setEditingPlace(place)
+        setEditForm({
+          placeName: place.placeName,
+          placeAddress: place.placeAddress || '',
+          placeType: place.placeType || 'restaurant',
+          placeRating: place.placeRating ? String(place.placeRating) : '',
+          note: place.note || ''
+        })
+        setShowEditModal(true)
+      } else {
+        // savedPlacesにない場合はマップデータから基本情報を取得
+        const marker = mapData?.markers.find(m => m.placeId === placeId)
+        console.log('found marker:', marker)
+        
+        if (marker) {
+          const tempPlace: SavedPlace = {
+            id: '',
+            placeId: marker.placeId,
+            placeName: marker.placeName,
+            placeAddress: marker.placeAddress,
+            placeRating: marker.rating,
+            placeType: marker.genreRaw,
+            placeLat: marker.lat,
+            placeLng: marker.lng,
+            photoUrl: marker.photoUrl,
+            placeGoogleMapsUri: marker.googleMapsUri,
+            createdAt: marker.savedAt
+          }
+          setEditingPlace(tempPlace)
+          setEditForm({
+            placeName: tempPlace.placeName,
+            placeAddress: tempPlace.placeAddress || '',
+            placeType: tempPlace.placeType || 'restaurant',
+            placeRating: tempPlace.placeRating ? String(tempPlace.placeRating) : '',
+            note: tempPlace.note || ''
+          })
+          setShowEditModal(true)
+        }
       }
     }
     
-    const dataPoints = labels.map((_, i) => {
-      const value = scores[labels[i].key as keyof TasteScores]
-      return getPoint(i, value)
-    })
-    const dataPath = dataPoints.map((p, i) => 
-      `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`
-    ).join(' ') + ' Z'
+    ;(window as unknown as { editPlaceFromMap: typeof editHandler }).editPlaceFromMap = editHandler
     
-    const gridLevels = [25, 50, 75, 100]
-    
-    return (
-      <svg width="280" height="300" viewBox="0 0 280 300">
-        {gridLevels.map((level) => {
-          const points = labels.map((_, i) => {
-            const p = getPoint(i, level)
-            return `${p.x},${p.y}`
-          }).join(' ')
-          return (
-            <polygon
-              key={level}
-              points={points}
-              fill="none"
-              stroke="rgba(255,255,255,0.15)"
-              strokeWidth="1"
-            />
-          )
-        })}
-        
-        {labels.map((_, i) => {
-          const p = getPoint(i, 100)
-          return (
-            <line
-              key={i}
-              x1={centerX}
-              y1={centerY}
-              x2={p.x}
-              y2={p.y}
-              stroke="rgba(255,255,255,0.15)"
-              strokeWidth="1"
-            />
-          )
-        })}
-        
-        <defs>
-          <linearGradient id="radarGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#f472b6" stopOpacity="0.6" />
-            <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.6" />
-          </linearGradient>
-        </defs>
-        
-        <path
-          d={dataPath}
-          fill="url(#radarGradient)"
-          stroke="#f472b6"
-          strokeWidth="2"
-        />
-        
-        {dataPoints.map((p, i) => (
-          <circle
-            key={i}
-            cx={p.x}
-            cy={p.y}
-            r="4"
-            fill="#f472b6"
-            stroke="white"
-            strokeWidth="2"
-          />
-        ))}
-        
-        {labels.map((item, i) => {
-          const labelPoint = getPoint(i, 125)
-          const value = scores[item.key as keyof TasteScores]
-          return (
-            <g key={i}>
-              <text
-                x={labelPoint.x}
-                y={labelPoint.y - 6}
-                textAnchor="middle"
-                fontSize="16"
-              >
-                {item.emoji}
-              </text>
-              <text
-                x={labelPoint.x}
-                y={labelPoint.y + 10}
-                textAnchor="middle"
-                fontSize="10"
-                fill="rgba(255,255,255,0.7)"
-                fontWeight="500"
-              >
-                {item.label}
-              </text>
-              <text
-                x={labelPoint.x}
-                y={labelPoint.y + 24}
-                textAnchor="middle"
-                fontSize="11"
-                fill="#f472b6"
-                fontWeight="bold"
-              >
-                {value}
-              </text>
-            </g>
-          )
-        })}
-      </svg>
-    )
-  }
-
-  // 行動ヒートマップコンポーネント
-  const HeatmapChart = ({ data }: { data: number[][] }) => {
-    const days = ['日', '月', '火', '水', '木', '金', '土']
-    const hours = Array.from({ length: 24 }, (_, i) => i)
-    
-    // 時間帯をグループ化（4時間ごと）
-    const hourGroups = [
-      { label: '深夜', hours: [0, 1, 2, 3, 4, 5] },
-      { label: '朝', hours: [6, 7, 8, 9, 10] },
-      { label: '昼', hours: [11, 12, 13] },
-      { label: '午後', hours: [14, 15, 16] },
-      { label: '夜', hours: [17, 18, 19, 20] },
-      { label: '深夜', hours: [21, 22, 23] },
-    ]
-    
-    // 最大値を取得
-    const maxValue = Math.max(...data.flat(), 1)
-    
-    // 時間帯ごとの合計を計算
-    const getGroupSum = (dayIndex: number, hourList: number[]) => {
-      return hourList.reduce((sum, h) => sum + (data[dayIndex]?.[h] || 0), 0)
+    return () => {
+      delete (window as unknown as { editPlaceFromMap?: typeof editHandler }).editPlaceFromMap
     }
-    
-    // 色の濃さを計算
-    const getOpacity = (value: number) => {
-      if (value === 0) return 0.05
-      return 0.2 + (value / maxValue) * 0.8
+  }, [savedPlaces, mapData])
+
+  // ジャンル日本語変換
+  const translateGenre = (genre: string) => {
+    const translations: Record<string, string> = {
+      'restaurant': 'レストラン',
+      'cafe': 'カフェ',
+      'bar': 'バー',
+      'japanese_restaurant': '和食',
+      'chinese_restaurant': '中華',
+      'italian_restaurant': 'イタリアン',
+      'ramen_restaurant': 'ラーメン',
+      'sushi_restaurant': '寿司',
+      'korean_restaurant': '韓国料理',
+      'indian_restaurant': 'インド料理',
+      'thai_restaurant': 'タイ料理',
+      'fast_food_restaurant': 'ファストフード',
+      'coffee_shop': 'コーヒー',
+      'ice_cream_shop': 'アイス',
+      'dessert_shop': 'スイーツ',
     }
-    
-    return (
-      <div style={{ overflowX: 'auto' }}>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '50px repeat(6, 1fr)',
-          gap: '4px',
-          minWidth: '400px'
-        }}>
-          {/* ヘッダー */}
-          <div />
-          {hourGroups.map((group, i) => (
-            <div key={i} style={{
-              textAlign: 'center',
-              fontSize: '0.75rem',
-              color: 'rgba(255,255,255,0.6)',
-              padding: '4px'
-            }}>
-              {group.label}
-            </div>
-          ))}
-          
-          {/* 各曜日 */}
-          {days.map((day, dayIndex) => (
-            <>
-              <div key={`day-${dayIndex}`} style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '0.85rem',
-                color: dayIndex === 0 || dayIndex === 6 ? '#f472b6' : 'rgba(255,255,255,0.8)',
-                fontWeight: '600'
-              }}>
-                {day}
-              </div>
-              {hourGroups.map((group, groupIndex) => {
-                const sum = getGroupSum(dayIndex, group.hours)
-                return (
-                  <div
-                    key={`${dayIndex}-${groupIndex}`}
-                    style={{
-                      background: `rgba(244, 114, 182, ${getOpacity(sum)})`,
-                      borderRadius: '6px',
-                      padding: '12px 8px',
-                      textAlign: 'center',
-                      fontSize: '0.9rem',
-                      fontWeight: '600',
-                      color: sum > 0 ? '#fff' : 'rgba(255,255,255,0.3)',
-                      transition: 'all 0.2s'
-                    }}
-                  >
-                    {sum > 0 ? sum : '-'}
-                  </div>
-                )
-              })}
-            </>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  // Spotify風レポートカード
-  const ReportCard = ({ title, children, gradient = false }: { 
-    title: string
-    children: React.ReactNode
-    gradient?: boolean 
-  }) => (
-    <div style={{
-      background: gradient 
-        ? 'linear-gradient(135deg, #1e1e2e 0%, #2d1b4e 100%)'
-        : 'rgba(30, 30, 46, 0.8)',
-      borderRadius: '20px',
-      padding: '24px',
-      border: '1px solid rgba(139, 92, 246, 0.2)',
-      boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
-      transition: 'all 0.3s'
-    }}>
-      <h3 style={{
-        color: 'rgba(255,255,255,0.7)',
-        fontSize: '0.85rem',
-        fontWeight: '600',
-        textTransform: 'uppercase',
-        letterSpacing: '1px',
-        marginBottom: '16px'
-      }}>
-        {title}
-      </h3>
-      {children}
-    </div>
-  )
-
-  // メイン時間帯を判定
-  const getMainTimeSlot = () => {
-    if (!stats) return null
-    const slots = stats.timeSlotStats
-    const max = Math.max(slots.morning, slots.lunch, slots.afternoon, slots.dinner, slots.night)
-    if (max === 0) return null
-    
-    if (slots.lunch === max) return { name: 'ランチ派', emoji: '☀️', color: '#fbbf24' }
-    if (slots.dinner === max) return { name: 'ディナー派', emoji: '🌙', color: '#8b5cf6' }
-    if (slots.morning === max) return { name: '朝食派', emoji: '🌅', color: '#f472b6' }
-    if (slots.afternoon === max) return { name: 'おやつ派', emoji: '🍵', color: '#22c55e' }
-    return { name: '深夜派', emoji: '🌃', color: '#6366f1' }
-  }
-
-  // 成長率を計算
-  const getGrowthRate = () => {
-    if (!stats || stats.lastMonthSearches === 0) return null
-    const rate = ((stats.thisMonthSearches - stats.lastMonthSearches) / stats.lastMonthSearches) * 100
-    return rate
+    return translations[genre] || genre
   }
 
   return (
-    <div className="history-page" style={{
-      minHeight: '100vh',
-      background: 'linear-gradient(180deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%)',
-      paddingBottom: '80px',
-      overflowX: 'hidden'
-    }}>
+    <div 
+      className="history-container"
+      style={{
+        minHeight: '100vh',
+        background: 'linear-gradient(135deg, #fef3c7 0%, #fcd34d 50%, #f59e0b 100%)',
+        padding: '20px'
+      }}
+    >
       {/* ヘッダー */}
-      <header style={{
-        padding: '40px 20px 20px',
-        textAlign: 'center',
-        position: 'relative'
-      }}>
-        <div style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: '300px',
-          background: 'radial-gradient(ellipse at top, rgba(139, 92, 246, 0.3) 0%, transparent 70%)',
-          pointerEvents: 'none'
-        }} />
-        
-        <h1 style={{
-          color: '#fff',
-          fontSize: 'clamp(1.4rem, 5vw, 2.2rem)',
-          fontWeight: '800',
-          marginBottom: '8px',
-          position: 'relative'
-        }}>
+      <div 
+        className="history-header"
+        style={{
+          maxWidth: '1200px',
+          margin: '0 auto 20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between'
+        }}
+      >
+        <h1 style={{ margin: 0, fontSize: '1.8rem', color: '#78350f' }}>
           🍽️ あなたのグルメ履歴
         </h1>
-        <p style={{
-          color: 'rgba(255,255,255,0.5)',
-          fontSize: 'clamp(0.8rem, 3vw, 0.95rem)',
-          position: 'relative'
-        }}>
-          Your Food Journey
-        </p>
-      </header>
+        <a
+          href="/gourmet"
+          style={{
+            padding: '10px 20px',
+            background: 'white',
+            color: '#78350f',
+            borderRadius: '8px',
+            textDecoration: 'none',
+            fontWeight: 'bold',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+          }}
+        >
+          🔍 検索に戻る
+        </a>
+      </div>
 
       {/* タブ */}
-      <div className="history-tabs" style={{
-        display: 'flex',
-        justifyContent: 'center',
-        gap: '8px',
-        padding: '0 20px 24px',
-        position: 'relative',
-        zIndex: 10,
-        flexWrap: 'wrap'
-      }}>
+      <div 
+        className="history-tabs"
+        style={{
+          maxWidth: '1200px',
+          margin: '0 auto 20px',
+          display: 'flex',
+          gap: '8px',
+          background: 'rgba(255,255,255,0.3)',
+          padding: '8px',
+          borderRadius: '12px'
+        }}
+      >
         {[
-          { id: 'report' as const, label: '📊 レポート', icon: '📊' },
-          { id: 'history' as const, label: '📜 履歴', icon: '📜' },
-          { id: 'analysis' as const, label: '🧠 AI分析', icon: '🧠' },
+          { key: 'report', label: '🗺️ レポート', desc: 'マイグルメマップ' },
+          { key: 'history', label: '💾 履歴', desc: '保存した店舗' },
+          { key: 'analysis', label: '🤖 AI分析', desc: '嗜好分析' }
         ].map(tab => (
           <button
-            key={tab.id}
+            key={tab.key}
             className="history-tab-btn"
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => setActiveTab(tab.key as 'report' | 'history' | 'analysis')}
             style={{
-              padding: '12px 24px',
-              borderRadius: '30px',
+              flex: 1,
+              padding: '16px',
               border: 'none',
-              background: activeTab === tab.id 
-                ? 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)'
-                : 'rgba(255,255,255,0.1)',
-              color: '#fff',
-              fontSize: '0.9rem',
-              fontWeight: '600',
+              borderRadius: '8px',
               cursor: 'pointer',
-              transition: 'all 0.3s',
-              boxShadow: activeTab === tab.id 
-                ? '0 4px 20px rgba(139, 92, 246, 0.4)'
-                : 'none',
-              WebkitTapHighlightColor: 'transparent'
+              background: activeTab === tab.key
+                ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)'
+                : 'white',
+              color: activeTab === tab.key ? 'white' : '#78350f',
+              fontWeight: 'bold',
+              fontSize: '1rem',
+              transition: 'all 0.2s',
+              boxShadow: activeTab === tab.key
+                ? '0 4px 12px rgba(245, 158, 11, 0.4)'
+                : '0 2px 4px rgba(0,0,0,0.1)'
             }}
           >
-            {tab.label}
+            <div>{tab.label}</div>
+            <div style={{ fontSize: '0.75rem', opacity: 0.8, marginTop: '4px' }}>{tab.desc}</div>
           </button>
         ))}
       </div>
 
-      <div style={{
-        maxWidth: '1000px',
-        margin: '0 auto',
-        padding: '0 20px'
-      }}>
+      {/* コンテンツ */}
+      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
         {/* レポートタブ */}
         {activeTab === 'report' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {/* サブタブ切り替え */}
-            <div 
-              className="history-subtabs"
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                gap: '6px',
-                background: 'rgba(255,255,255,0.05)',
-                borderRadius: '16px',
-                padding: '6px',
-                overflowX: 'auto',
-                WebkitOverflowScrolling: 'touch',
-                scrollbarWidth: 'none',
-                msOverflowStyle: 'none'
-              }}
-            >
-              {[
-                { id: 'basic' as const, label: '基本', icon: '📊', gradient: 'linear-gradient(135deg, #8b5cf6 0%, #a78bfa 100%)' },
-                { id: 'insights' as const, label: 'インサイト', icon: '💡', gradient: 'linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)' },
-                { id: 'recommend' as const, label: 'おすすめ', icon: '🎯', gradient: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)' },
-                { id: 'map' as const, label: 'マップ', icon: '🗺️', gradient: 'linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%)' },
-              ].map(tab => (
-                <button
-                  key={tab.id}
-                  className="history-subtab-btn"
-                  onClick={() => setReportSubTab(tab.id)}
-                  style={{
-                    flex: '0 0 auto',
-                    minWidth: '80px',
-                    padding: '10px 14px',
-                    borderRadius: '12px',
-                    border: 'none',
-                    background: reportSubTab === tab.id ? tab.gradient : 'transparent',
-                    color: reportSubTab === tab.id ? '#fff' : 'rgba(255,255,255,0.6)',
-                    fontSize: '0.85rem',
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s',
-                    whiteSpace: 'nowrap',
-                    WebkitTapHighlightColor: 'transparent'
-                  }}
-                >
-                  <span style={{ marginRight: '4px' }}>{tab.icon}</span>
-                  <span className="subtab-label">{tab.label}</span>
-                </button>
-              ))}
-            </div>
-
-            {statsLoading ? (
+          <div 
+            className="history-content"
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+            }}
+          >
+            <h2 style={{ margin: '0 0 16px', color: '#78350f' }}>🗺️ マイグルメマップ</h2>
+            
+            {mapLoading ? (
+              <div style={{ textAlign: 'center', padding: '60px' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🔄</div>
+                <p>読み込み中...</p>
+              </div>
+            ) : !mapData || mapData.totalPlaces === 0 ? (
               <div style={{
                 textAlign: 'center',
                 padding: '60px',
-                color: 'rgba(255,255,255,0.5)'
+                background: '#fef3c7',
+                borderRadius: '12px'
               }}>
-                <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🔄</div>
-                読み込み中...
-              </div>
-            ) : !stats || stats.totalSearches === 0 ? (
-              <div style={{
-                textAlign: 'center',
-                padding: '60px 20px'
-              }}>
-                <div style={{ fontSize: '4rem', marginBottom: '20px' }}>🍽️</div>
-                <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '1.1rem', marginBottom: '20px' }}>
-                  まだ検索履歴がありません
+                <div style={{ fontSize: '3rem', marginBottom: '16px' }}>📍</div>
+                <p style={{ color: '#78350f', fontSize: '1.1rem' }}>
+                  まだ保存した店舗がありません
                 </p>
-                <a href="/gourmet" style={{
-                  display: 'inline-block',
-                  padding: '14px 32px',
-                  background: 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)',
-                  color: '#fff',
-                  borderRadius: '30px',
-                  textDecoration: 'none',
-                  fontWeight: '600',
-                  boxShadow: '0 4px 20px rgba(139, 92, 246, 0.4)'
-                }}>
-                  サーチを始める
-                </a>
+                <p style={{ color: '#92400e', fontSize: '0.9rem' }}>
+                  検索結果から気になるお店を保存してください
+                </p>
               </div>
             ) : (
               <>
-                {/* ===== 基本レポートタブ ===== */}
-                {reportSubTab === 'basic' && (
-                  <>
-                    {/* サマリーカード */}
-                    <div style={{
-                      background: 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)',
-                  borderRadius: '24px',
-                  padding: '32px',
-                  position: 'relative',
-                  overflow: 'hidden'
-                }}>
-                  <div style={{
-                    position: 'absolute',
-                    top: '-50%',
-                    right: '-20%',
-                    width: '300px',
-                    height: '300px',
-                    background: 'rgba(255,255,255,0.1)',
-                    borderRadius: '50%'
-                  }} />
-                  
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                    gap: '24px',
-                    position: 'relative'
-                  }}>
-                    <div>
-                      <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.85rem', marginBottom: '4px' }}>
-                        総検索回数
-                      </p>
-                      <p style={{ color: '#fff', fontSize: '2.5rem', fontWeight: '800' }}>
-                        {stats.totalSearches}
-                        <span style={{ fontSize: '1rem', fontWeight: '400' }}>回</span>
-                      </p>
+                <div 
+                  className="genre-breakdown"
+                  style={{
+                    display: 'flex',
+                    gap: '16px',
+                    marginBottom: '16px',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="genre-badge"
+                    onClick={() => setSelectedGenreFilter(null)}
+                    style={{
+                      background: selectedGenreFilter === null 
+                        ? 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)'
+                        : '#f3f4f6',
+                      padding: '12px 16px',
+                      borderRadius: '10px',
+                      textAlign: 'center',
+                      border: selectedGenreFilter === null ? '2px solid #f59e0b' : '2px solid transparent',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                      flex: '1 1 auto',
+                      minWidth: '80px'
+                    }}
+                  >
+                    <div className="genre-count" style={{ fontSize: '1.5rem', fontWeight: 'bold', color: selectedGenreFilter === null ? '#78350f' : '#666' }}>
+                      {mapData.totalPlaces}
                     </div>
-                    <div>
-                      <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.85rem', marginBottom: '4px' }}>
-                        今月
-                      </p>
-                      <p style={{ color: '#fff', fontSize: '2.5rem', fontWeight: '800' }}>
-                        {stats.thisMonthSearches}
-                        <span style={{ fontSize: '1rem', fontWeight: '400' }}>回</span>
-                      </p>
-                      {getGrowthRate() !== null && (
-                        <p style={{
-                          fontSize: '0.8rem',
-                          color: getGrowthRate()! >= 0 ? '#22c55e' : '#f87171',
-                          marginTop: '4px'
-                        }}>
-                          {getGrowthRate()! >= 0 ? '▲' : '▼'} {Math.abs(getGrowthRate()!).toFixed(0)}% vs 先月
-                        </p>
-                      )}
-                    </div>
-                    {getMainTimeSlot() && (
-                      <div>
-                        <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.85rem', marginBottom: '4px' }}>
-                          あなたは
-                        </p>
-                        <p style={{ color: '#fff', fontSize: '1.8rem', fontWeight: '800' }}>
-                          {getMainTimeSlot()!.emoji} {getMainTimeSlot()!.name}
-                        </p>
+                    <div className="genre-label" style={{ fontSize: '0.75rem', color: selectedGenreFilter === null ? '#92400e' : '#666' }}>全店舗</div>
+                  </button>
+                  {mapData.genreBreakdown.slice(0, 5).map((g, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className="genre-badge"
+                      onClick={() => setSelectedGenreFilter(selectedGenreFilter === g.genre ? null : g.genre)}
+                      style={{
+                        background: selectedGenreFilter === g.genre 
+                          ? `linear-gradient(135deg, ${g.color}20 0%, ${g.color}40 100%)`
+                          : '#f3f4f6',
+                        padding: '12px 16px',
+                        borderRadius: '10px',
+                        textAlign: 'center',
+                        border: selectedGenreFilter === g.genre ? `2px solid ${g.color}` : '2px solid transparent',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s',
+                        flex: '1 1 auto',
+                        minWidth: '70px'
+                      }}
+                    >
+                      <div className="genre-count" style={{ fontSize: '1.2rem', fontWeight: 'bold', color: g.color }}>
+                        {g.count}
                       </div>
-                    )}
-                  </div>
+                      <div className="genre-label" style={{ fontSize: '0.75rem', color: selectedGenreFilter === g.genre ? g.color : '#666' }}>
+                        {g.genre}
+                      </div>
+                    </button>
+                  ))}
                 </div>
 
-                {/* 2カラムレイアウト */}
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                  gap: '20px'
-                }}>
-                  {/* トップ気分 */}
-                  <ReportCard title="🔥 よく使う気分ワード">
-                    {stats.topMoods.length > 0 ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        {stats.topMoods.slice(0, 5).map((mood, i) => (
-                          <div key={i} style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '12px'
-                          }}>
-                            <span style={{
-                              width: '28px',
-                              height: '28px',
-                              borderRadius: '50%',
-                              background: i === 0 
-                                ? 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)'
-                                : i === 1 
-                                  ? 'linear-gradient(135deg, #9ca3af 0%, #6b7280 100%)'
-                                  : i === 2
-                                    ? 'linear-gradient(135deg, #cd7f32 0%, #a0522d 100%)'
-                                    : 'rgba(255,255,255,0.1)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '0.8rem',
-                              fontWeight: '700',
-                              color: '#fff'
-                            }}>
-                              {i + 1}
-                            </span>
-                            <span style={{
-                              flex: 1,
-                              color: '#fff',
-                              fontSize: '1rem',
-                              fontWeight: '500'
-                            }}>
-                              {mood.mood}
-                            </span>
-                            <span style={{
-                              color: '#f472b6',
-                              fontSize: '1rem',
-                              fontWeight: '700'
-                            }}>
-                              {mood.count}回
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p style={{ color: 'rgba(255,255,255,0.4)' }}>データがありません</p>
-                    )}
-                  </ReportCard>
-
-                  {/* 時間帯分布 */}
-                  <ReportCard title="⏰ 時間帯パターン">
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      {Object.entries(stats.timeSlotStats).map(([slot, count]) => {
-                        const total = Object.values(stats.timeSlotStats).reduce((a, b) => a + b, 0)
-                        const percent = total > 0 ? (count / total) * 100 : 0
-                        return (
-                          <div key={slot}>
-                            <div style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              marginBottom: '4px'
-                            }}>
-                              <span style={{ color: 'rgba(255,255,255,0.8)', fontSize: '0.9rem' }}>
-                                {getTimeSlotEmoji(slot)} {getTimeSlotName(slot)}
-                              </span>
-                              <span style={{ color: '#f472b6', fontWeight: '600' }}>
-                                {count}回
-                              </span>
-                            </div>
-                            <div style={{
-                              height: '8px',
-                              background: 'rgba(255,255,255,0.1)',
-                              borderRadius: '4px',
-                              overflow: 'hidden'
-                            }}>
-                              <div style={{
-                                height: '100%',
-                                width: `${percent}%`,
-                                background: 'linear-gradient(90deg, #8b5cf6 0%, #f472b6 100%)',
-                                borderRadius: '4px',
-                                transition: 'width 0.5s ease'
-                              }} />
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </ReportCard>
-
-                  {/* 曜日分布 */}
-                  <ReportCard title="📅 曜日パターン">
-                    <div style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'flex-end',
-                      height: '120px',
-                      paddingTop: '20px'
-                    }}>
-                      {stats.weekdayStats.map((day, i) => {
-                        const maxCount = Math.max(...stats.weekdayStats.map(d => d.count), 1)
-                        const height = (day.count / maxCount) * 100
-                        return (
-                          <div key={i} style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '8px',
-                            flex: 1
-                          }}>
-                            <span style={{
-                              color: '#f472b6',
-                              fontSize: '0.8rem',
-                              fontWeight: '600'
-                            }}>
-                              {day.count > 0 ? day.count : ''}
-                            </span>
-                            <div style={{
-                              width: '100%',
-                              maxWidth: '32px',
-                              height: `${Math.max(height, 5)}%`,
-                              background: day.count > 0 
-                                ? 'linear-gradient(180deg, #f472b6 0%, #8b5cf6 100%)'
-                                : 'rgba(255,255,255,0.1)',
-                              borderRadius: '4px 4px 0 0',
-                              transition: 'height 0.5s ease'
-                            }} />
-                            <span style={{
-                              color: i === 0 || i === 6 ? '#f472b6' : 'rgba(255,255,255,0.6)',
-                              fontSize: '0.85rem',
-                              fontWeight: '600'
-                            }}>
-                              {day.day}
-                            </span>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </ReportCard>
-
-                  {/* エリア */}
-                  {stats.topAreas.length > 0 && (
-                    <ReportCard title="📍 よく検索するエリア">
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                        {stats.topAreas.map((area, i) => (
-                          <span key={i} style={{
-                            background: i === 0 
-                              ? 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)'
-                              : 'rgba(255,255,255,0.1)',
-                            color: '#fff',
-                            padding: '8px 16px',
-                            borderRadius: '20px',
-                            fontSize: '0.9rem',
-                            fontWeight: '500'
-                          }}>
-                            {area.area} ({area.count})
-                          </span>
-                        ))}
-                      </div>
-                    </ReportCard>
-                  )}
-                </div>
-
-                {/* ヒートマップ */}
-                <ReportCard title="🗓️ 行動ヒートマップ（曜日 × 時間帯）" gradient>
-                  <HeatmapChart data={stats.hourlyHeatmap} />
-                  <p style={{
-                    color: 'rgba(255,255,255,0.4)',
-                    fontSize: '0.75rem',
-                    textAlign: 'center',
-                    marginTop: '12px'
-                  }}>
-                    ※ 色が濃いほど検索頻度が高い時間帯です
-                  </p>
-                </ReportCard>
-
-                {/* 月別トレンド */}
-                {stats.monthlyTrend.some(m => m.count > 0) && (
-                  <ReportCard title="📈 月別トレンド">
-                    <div style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'flex-end',
-                      height: '150px',
-                      paddingTop: '20px'
-                    }}>
-                      {stats.monthlyTrend.map((month, i) => {
-                        const maxCount = Math.max(...stats.monthlyTrend.map(m => m.count), 1)
-                        const height = (month.count / maxCount) * 100
-                        return (
-                          <div key={i} style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '8px',
-                            flex: 1
-                          }}>
-                            <span style={{
-                              color: '#f472b6',
-                              fontSize: '0.85rem',
-                              fontWeight: '600'
-                            }}>
-                              {month.count > 0 ? month.count : ''}
-                            </span>
-                            <div style={{
-                              width: '100%',
-                              maxWidth: '48px',
-                              height: `${Math.max(height, 5)}%`,
-                              background: month.count > 0 
-                                ? 'linear-gradient(180deg, #22c55e 0%, #16a34a 100%)'
-                                : 'rgba(255,255,255,0.1)',
-                              borderRadius: '4px 4px 0 0',
-                              transition: 'height 0.5s ease'
-                            }} />
-                            <span style={{
-                              color: 'rgba(255,255,255,0.6)',
-                              fontSize: '0.8rem'
-                            }}>
-                              {formatMonth(month.month)}
-                            </span>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </ReportCard>
-                )}
-
-                  </>
-                )}
-
-                {/* ===== インサイトタブ ===== */}
-                {reportSubTab === 'insights' && (
-                  <>
-                    {/* 冒険度スコア */}
-                {stats.adventureScore && (
-                  <div style={{
-                    background: 'linear-gradient(135deg, #0f766e 0%, #14b8a6 50%, #2dd4bf 100%)',
-                    borderRadius: '24px',
-                    padding: '28px',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    gridColumn: '1 / -1'
-                  }}>
-                    <div style={{
-                      position: 'absolute',
-                      top: '-30%',
-                      right: '-10%',
-                      width: '200px',
-                      height: '200px',
-                      background: 'rgba(255,255,255,0.1)',
-                      borderRadius: '50%'
-                    }} />
-                    
-                    <div style={{
+                {/* 地図コントロール */}
+                <div 
+                  className="map-controls"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    gap: '8px',
+                    marginBottom: '12px',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="map-btn"
+                    onClick={zoomIn}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '6px',
+                      border: '1px solid #d1d5db',
+                      background: 'white',
+                      color: '#374151',
+                      cursor: 'pointer',
+                      fontSize: '1rem',
+                      fontWeight: 'bold',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '16px',
-                      marginBottom: '20px',
-                      position: 'relative'
-                    }}>
-                      <div style={{
-                        fontSize: '3.5rem',
-                        lineHeight: 1
-                      }}>
-                        {stats.adventureScore.gourmetTypeEmoji}
-                      </div>
-                      <div>
-                        <h3 style={{
-                          color: '#fff',
-                          fontSize: '1.4rem',
-                          fontWeight: '700',
-                          marginBottom: '4px'
-                        }}>
-                          あなたは「{stats.adventureScore.gourmetType}」
-                        </h3>
-                        <p style={{
-                          color: 'rgba(255,255,255,0.8)',
-                          fontSize: '0.95rem'
-                        }}>
-                          {stats.adventureScore.message}
-                        </p>
-                      </div>
-                    </div>
+                      gap: '4px'
+                    }}
+                  >
+                    ＋
+                  </button>
+                  <button
+                    type="button"
+                    className="map-btn"
+                    onClick={zoomOut}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '6px',
+                      border: '1px solid #d1d5db',
+                      background: 'white',
+                      color: '#374151',
+                      cursor: 'pointer',
+                      fontSize: '1rem',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    ー
+                  </button>
+                  <button
+                    type="button"
+                    className="map-btn"
+                    onClick={resetMapView}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '6px',
+                      border: '1px solid #f59e0b',
+                      background: '#fef3c7',
+                      color: '#92400e',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    🔄 全店舗表示
+                  </button>
+                </div>
 
-                    <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                      gap: '16px',
-                      position: 'relative'
-                    }}>
-                      {/* 冒険度スコア */}
-                      <div style={{
-                        background: 'rgba(255,255,255,0.15)',
-                        borderRadius: '16px',
-                        padding: '16px',
-                        textAlign: 'center'
-                      }}>
-                        <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.8rem', marginBottom: '4px' }}>
-                          冒険度スコア
-                        </p>
-                        <p style={{ color: '#fff', fontSize: '2.2rem', fontWeight: '800' }}>
-                          {stats.adventureScore.score}
-                          <span style={{ fontSize: '1rem' }}>点</span>
-                        </p>
-                        {stats.adventureScore.scoreChange !== 0 && (
-                          <p style={{
-                            color: stats.adventureScore.scoreChange > 0 ? '#86efac' : '#fca5a5',
-                            fontSize: '0.85rem',
-                            marginTop: '4px'
-                          }}>
-                            {stats.adventureScore.scoreChange > 0 ? '▲' : '▼'} 
-                            {Math.abs(stats.adventureScore.scoreChange)}pt vs 先月
-                          </p>
-                        )}
-                      </div>
-
-                      {/* 新規店舗 */}
-                      <div style={{
-                        background: 'rgba(255,255,255,0.15)',
-                        borderRadius: '16px',
-                        padding: '16px',
-                        textAlign: 'center'
-                      }}>
-                        <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.8rem', marginBottom: '4px' }}>
-                          🏪 今月の新規店舗
-                        </p>
-                        <p style={{ color: '#fff', fontSize: '2rem', fontWeight: '700' }}>
-                          {stats.adventureScore.newPlacesThisMonth}
-                          <span style={{ fontSize: '0.9rem' }}>店</span>
-                        </p>
-                        <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem' }}>
-                          新規率 {stats.adventureScore.newPlaceRatio.toFixed(0)}%
-                        </p>
-                      </div>
-
-                      {/* 新ジャンル */}
-                      <div style={{
-                        background: 'rgba(255,255,255,0.15)',
-                        borderRadius: '16px',
-                        padding: '16px',
-                        textAlign: 'center'
-                      }}>
-                        <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.8rem', marginBottom: '4px' }}>
-                          🍽️ 今月の新ジャンル
-                        </p>
-                        <p style={{ color: '#fff', fontSize: '2rem', fontWeight: '700' }}>
-                          {stats.adventureScore.newGenresThisMonth}
-                          <span style={{ fontSize: '0.9rem' }}>種</span>
-                        </p>
-                        <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem' }}>
-                          新規率 {stats.adventureScore.newGenreRatio.toFixed(0)}%
-                        </p>
-                      </div>
-
-                      {/* 新エリア */}
-                      <div style={{
-                        background: 'rgba(255,255,255,0.15)',
-                        borderRadius: '16px',
-                        padding: '16px',
-                        textAlign: 'center'
-                      }}>
-                        <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.8rem', marginBottom: '4px' }}>
-                          📍 今月の新エリア
-                        </p>
-                        <p style={{ color: '#fff', fontSize: '2rem', fontWeight: '700' }}>
-                          {stats.adventureScore.newAreasThisMonth}
-                          <span style={{ fontSize: '0.9rem' }}>箇所</span>
-                        </p>
-                        <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem' }}>
-                          新規率 {stats.adventureScore.newAreaRatio.toFixed(0)}%
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 食生活の偏り分析 */}
-                {stats.biasAnalysis && (
-                  <div style={{
-                    gridColumn: '1 / -1',
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                    gap: '20px'
-                  }}>
-                    {/* ジャンル分布 */}
-                    <ReportCard title="🍽️ ジャンル分布" gradient>
-                      <div style={{ marginBottom: '16px' }}>
-                        <div style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: '12px'
-                        }}>
-                          <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.85rem' }}>
-                            多様性スコア
-                          </span>
-                          <span style={{
-                            color: stats.biasAnalysis.diversityScore >= 70 ? '#22c55e' 
-                              : stats.biasAnalysis.diversityScore >= 40 ? '#fbbf24' : '#f472b6',
-                            fontSize: '1.2rem',
-                            fontWeight: '700'
-                          }}>
-                            {stats.biasAnalysis.diversityScore}点
-                          </span>
-                        </div>
-                        <div style={{
-                          height: '8px',
-                          background: 'rgba(255,255,255,0.1)',
-                          borderRadius: '4px',
-                          overflow: 'hidden'
-                        }}>
-                          <div style={{
-                            height: '100%',
-                            width: `${stats.biasAnalysis.diversityScore}%`,
-                            background: stats.biasAnalysis.diversityScore >= 70 
-                              ? 'linear-gradient(90deg, #22c55e 0%, #16a34a 100%)'
-                              : stats.biasAnalysis.diversityScore >= 40 
-                                ? 'linear-gradient(90deg, #fbbf24 0%, #f59e0b 100%)'
-                                : 'linear-gradient(90deg, #f472b6 0%, #ec4899 100%)',
-                            borderRadius: '4px',
-                            transition: 'width 0.5s ease'
-                          }} />
-                        </div>
-                      </div>
-
-                      {/* ジャンル別バー */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {stats.biasAnalysis.genreDistribution.slice(0, 5).map((genre, i) => (
-                          <div key={i}>
-                            <div style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              marginBottom: '4px'
-                            }}>
-                              <span style={{ color: 'rgba(255,255,255,0.8)', fontSize: '0.85rem' }}>
-                                {genre.genre}
-                              </span>
-                              <span style={{ color: '#f472b6', fontWeight: '600', fontSize: '0.85rem' }}>
-                                {genre.ratio.toFixed(0)}%
-                              </span>
-                            </div>
-                            <div style={{
-                              height: '6px',
-                              background: 'rgba(255,255,255,0.1)',
-                              borderRadius: '3px',
-                              overflow: 'hidden'
-                            }}>
-                              <div style={{
-                                height: '100%',
-                                width: `${genre.ratio}%`,
-                                background: i === 0 
-                                  ? 'linear-gradient(90deg, #f472b6 0%, #ec4899 100%)'
-                                  : 'linear-gradient(90deg, #8b5cf6 0%, #a78bfa 100%)',
-                                borderRadius: '3px',
-                                transition: 'width 0.5s ease'
-                              }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </ReportCard>
-
-                    {/* 偏りメッセージ */}
-                    <ReportCard title="💡 食生活の傾向">
-                      <div style={{
-                        background: 'rgba(244, 114, 182, 0.15)',
-                        borderRadius: '12px',
-                        padding: '16px',
-                        marginBottom: '16px',
-                        borderLeft: '4px solid #f472b6'
-                      }}>
-                        <p style={{
-                          color: '#fff',
-                          fontSize: '1.1rem',
-                          fontWeight: '600',
-                          lineHeight: '1.6'
-                        }}>
-                          {stats.biasAnalysis.biasMessage}
-                        </p>
-                      </div>
-
-                      {stats.biasAnalysis.mostVisitedPlace && stats.biasAnalysis.mostVisitedCount > 1 && (
-                        <div style={{
-                          background: 'rgba(139, 92, 246, 0.15)',
-                          borderRadius: '12px',
-                          padding: '14px',
-                          marginBottom: '16px'
-                        }}>
-                          <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem', marginBottom: '4px' }}>
-                            🏆 お気に入りのお店
-                          </p>
-                          <p style={{ color: '#fff', fontSize: '1rem', fontWeight: '600' }}>
-                            {stats.biasAnalysis.mostVisitedPlace}
-                          </p>
-                          <p style={{ color: '#a78bfa', fontSize: '0.85rem', marginTop: '4px' }}>
-                            {stats.biasAnalysis.mostVisitedCount}回訪問
-                          </p>
-                        </div>
-                      )}
-
-                      {stats.biasAnalysis.suggestions && stats.biasAnalysis.suggestions.length > 0 && (
-                        <div>
-                          <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.8rem', marginBottom: '8px' }}>
-                            ✨ おすすめ
-                          </p>
-                          {stats.biasAnalysis.suggestions.map((suggestion, i) => (
-                            <div key={i} style={{
-                              color: 'rgba(255,255,255,0.8)',
-                              fontSize: '0.9rem',
-                              padding: '10px 14px',
-                              background: 'rgba(255,255,255,0.05)',
-                              borderRadius: '8px',
-                              marginBottom: '8px'
-                            }}>
-                              {suggestion}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {stats.biasAnalysis.repeatRatio > 0 && (
-                        <div style={{
-                          marginTop: '16px',
-                          padding: '12px',
-                          background: 'rgba(255,255,255,0.05)',
-                          borderRadius: '8px'
-                        }}>
-                          <div style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center'
-                          }}>
-                            <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.85rem' }}>
-                              🔄 リピート率
-                            </span>
-                            <span style={{ color: '#fbbf24', fontSize: '1rem', fontWeight: '600' }}>
-                              {stats.biasAnalysis.repeatRatio.toFixed(0)}%
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </ReportCard>
-                  </div>
-                )}
-                  </>
-                )}
-
-                {/* ===== おすすめタブ ===== */}
-                {reportSubTab === 'recommend' && (
-                  <>
-                    {/* ヘッダー */}
-                    <div style={{
-                      background: 'linear-gradient(135deg, #ea580c 0%, #f97316 50%, #fb923c 100%)',
-                      borderRadius: '24px',
-                      padding: '28px',
-                      position: 'relative',
-                      overflow: 'hidden',
-                      textAlign: 'center'
-                    }}>
-                      <div style={{
-                        position: 'absolute',
-                        top: '-30%',
-                        right: '-10%',
-                        width: '200px',
-                        height: '200px',
-                        background: 'rgba(255,255,255,0.1)',
-                        borderRadius: '50%'
-                      }} />
-                      <h2 style={{
-                        color: '#fff',
-                        fontSize: '1.6rem',
-                        fontWeight: '700',
-                        marginBottom: '8px',
-                        position: 'relative'
-                      }}>
-                        🎯 あなたへのおすすめ
-                      </h2>
-                      <p style={{
-                        color: 'rgba(255,255,255,0.8)',
-                        fontSize: '0.95rem',
-                        position: 'relative'
-                      }}>
-                        履歴からパーソナライズされた提案
-                      </p>
-                    </div>
-
-                    {stats.recommendations && (
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                        gap: '20px'
-                      }}>
-                        {/* パーソナライズされた提案 */}
-                        {stats.recommendations.personalizedTips.length > 0 && (
-                          <ReportCard title="✨ あなた向けの提案">
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                              {stats.recommendations.personalizedTips.map((tip, i) => (
-                                <div key={i} style={{
-                                  background: 'rgba(255,255,255,0.05)',
-                                  borderRadius: '14px',
-                                  padding: '16px',
-                                  border: '1px solid rgba(255,255,255,0.1)'
-                                }}>
-                                  <div style={{
-                                    display: 'flex',
-                                    alignItems: 'flex-start',
-                                    gap: '12px'
-                                  }}>
-                                    <span style={{ fontSize: '1.8rem' }}>{tip.icon}</span>
-                                    <div style={{ flex: 1 }}>
-                                      <h4 style={{
-                                        color: '#fff',
-                                        fontSize: '1rem',
-                                        fontWeight: '600',
-                                        marginBottom: '6px'
-                                      }}>
-                                        {tip.title}
-                                      </h4>
-                                      <p style={{
-                                        color: 'rgba(255,255,255,0.7)',
-                                        fontSize: '0.9rem',
-                                        lineHeight: '1.5',
-                                        marginBottom: '8px'
-                                      }}>
-                                        {tip.description}
-                                      </p>
-                                      <span style={{
-                                        display: 'inline-block',
-                                        background: 'rgba(249, 115, 22, 0.2)',
-                                        color: '#fb923c',
-                                        padding: '4px 10px',
-                                        borderRadius: '20px',
-                                        fontSize: '0.75rem',
-                                        fontWeight: '500'
-                                      }}>
-                                        💡 {tip.reason}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </ReportCard>
-                        )}
-
-                        {/* 気分転換の提案 */}
-                        {stats.recommendations.contrastSuggestions.length > 0 && (
-                          <ReportCard title="🔄 気分転換にいかが？">
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                              {stats.recommendations.contrastSuggestions.map((contrast, i) => (
-                                <div key={i} style={{
-                                  background: 'linear-gradient(135deg, rgba(249, 115, 22, 0.15) 0%, rgba(234, 88, 12, 0.1) 100%)',
-                                  borderRadius: '14px',
-                                  padding: '16px',
-                                  borderLeft: '4px solid #f97316'
-                                }}>
-                                  <p style={{
-                                    color: 'rgba(255,255,255,0.6)',
-                                    fontSize: '0.8rem',
-                                    marginBottom: '6px'
-                                  }}>
-                                    📊 最近の傾向: {contrast.currentTrend}
-                                  </p>
-                                  <p style={{
-                                    color: '#fff',
-                                    fontSize: '1.1rem',
-                                    fontWeight: '600',
-                                    marginBottom: '6px'
-                                  }}>
-                                    {contrast.suggestion}
-                                  </p>
-                                  <p style={{
-                                    color: 'rgba(255,255,255,0.6)',
-                                    fontSize: '0.85rem'
-                                  }}>
-                                    {contrast.reason}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          </ReportCard>
-                        )}
-
-                        {/* 未開拓ジャンル */}
-                        {stats.recommendations.unexploredGenres.length > 0 && (
-                          <ReportCard title="🆕 未開拓ジャンルに挑戦！" gradient>
-                            <p style={{
-                              color: 'rgba(255,255,255,0.7)',
-                              fontSize: '0.85rem',
-                              marginBottom: '16px'
-                            }}>
-                              まだ試していないジャンルをおすすめします
-                            </p>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                              {stats.recommendations.unexploredGenres.map((genre, i) => (
-                                <div key={i} style={{
-                                  background: 'rgba(255,255,255,0.08)',
-                                  borderRadius: '14px',
-                                  padding: '16px',
-                                  border: '1px solid rgba(255,255,255,0.1)'
-                                }}>
-                                  <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    marginBottom: '10px'
-                                  }}>
-                                    <span style={{
-                                      background: 'linear-gradient(135deg, #ea580c 0%, #f97316 100%)',
-                                      color: '#fff',
-                                      padding: '6px 14px',
-                                      borderRadius: '20px',
-                                      fontSize: '0.95rem',
-                                      fontWeight: '600'
-                                    }}>
-                                      {genre.genre}
-                                    </span>
-                                    <span style={{
-                                      color: 'rgba(255,255,255,0.5)',
-                                      fontSize: '0.75rem'
-                                    }}>
-                                      NEW
-                                    </span>
-                                  </div>
-                                  
-                                  {genre.relatedGenres.length > 0 && (
-                                    <p style={{
-                                      color: 'rgba(255,255,255,0.6)',
-                                      fontSize: '0.8rem',
-                                      marginBottom: '8px'
-                                    }}>
-                                      🔗 関連: {genre.relatedGenres.join('、')}
-                                    </p>
-                                  )}
-                                  
-                                  <p style={{
-                                    color: '#fb923c',
-                                    fontSize: '0.85rem',
-                                    marginBottom: '8px'
-                                  }}>
-                                    👉 {genre.entryPoint}
-                                  </p>
-                                  
-                                  <p style={{
-                                    color: 'rgba(255,255,255,0.7)',
-                                    fontSize: '0.85rem',
-                                    lineHeight: '1.5'
-                                  }}>
-                                    {genre.reason}
-                                  </p>
-                                </div>
-                              ))}
-                            </div>
-                          </ReportCard>
-                        )}
-                      </div>
-                    )}
-
-                    {(!stats.recommendations || 
-                      (stats.recommendations.personalizedTips.length === 0 && 
-                       stats.recommendations.contrastSuggestions.length === 0 &&
-                       stats.recommendations.unexploredGenres.length === 0)) && (
-                      <div style={{
-                        textAlign: 'center',
-                        padding: '60px 20px',
-                        color: 'rgba(255,255,255,0.5)'
-                      }}>
-                        <div style={{ fontSize: '3rem', marginBottom: '16px' }}>🔍</div>
-                        <p>もう少し検索履歴が溜まると、パーソナライズされた提案ができます</p>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {/* ===== マップタブ ===== */}
-                {reportSubTab === 'map' && (
-                  <>
-                    {/* ヘッダー */}
-                    <div style={{
-                      background: 'linear-gradient(135deg, #0284c7 0%, #0ea5e9 50%, #38bdf8 100%)',
-                      borderRadius: '24px',
-                      padding: '28px',
-                      position: 'relative',
-                      overflow: 'hidden',
-                      textAlign: 'center'
-                    }}>
-                      <div style={{
-                        position: 'absolute',
-                        top: '-30%',
-                        right: '-10%',
-                        width: '200px',
-                        height: '200px',
-                        background: 'rgba(255,255,255,0.1)',
-                        borderRadius: '50%'
-                      }} />
-                      <h2 style={{
-                        color: '#fff',
-                        fontSize: '1.6rem',
-                        fontWeight: '700',
-                        marginBottom: '8px',
-                        position: 'relative'
-                      }}>
-                        🗺️ マイグルメマップ
-                      </h2>
-                      <p style={{
-                        color: 'rgba(255,255,255,0.8)',
-                        fontSize: '0.95rem',
-                        position: 'relative'
-                      }}>
-                        あなたが検索した場所を地図で見る
-                      </p>
-                    </div>
-
-                    {mapLoading ? (
-                      <div style={{
-                        textAlign: 'center',
-                        padding: '60px',
-                        color: 'rgba(255,255,255,0.5)'
-                      }}>
-                        <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🔄</div>
-                        マップデータを読み込み中...
-                      </div>
-                    ) : mapData && mapData.markers.length > 0 ? (
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 300px',
-                        gap: '20px'
-                      }}>
-                        {/* 地図エリア */}
-                        <div style={{
-                          background: 'rgba(30, 30, 46, 0.8)',
-                          borderRadius: '20px',
-                          padding: '20px',
-                          border: '1px solid rgba(139, 92, 246, 0.2)',
-                          minHeight: '500px'
-                        }}>
-                          {/* Google Mapsの代わりにシンプルなリスト表示 */}
-                          <div style={{
-                            background: 'linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%)',
-                            borderRadius: '16px',
-                            padding: '20px',
-                            height: '100%',
-                            overflowY: 'auto'
-                          }}>
-                            <div style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '8px',
-                              marginBottom: '20px',
-                              padding: '12px',
-                              background: 'rgba(255,255,255,0.05)',
-                              borderRadius: '12px'
-                            }}>
-                              <span style={{ fontSize: '1.5rem' }}>📍</span>
-                              <span style={{ color: '#fff', fontSize: '1rem' }}>
-                                {mapData.totalPlaces}件の場所を記録
-                              </span>
-                            </div>
-
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                              {mapData.markers.map((marker, i) => (
-                                <div
-                                  key={marker.placeId + i}
-                                  style={{
-                                    background: 'rgba(255,255,255,0.05)',
-                                    borderRadius: '12px',
-                                    padding: '14px',
-                                    border: '1px solid rgba(255,255,255,0.1)',
-                                    transition: 'all 0.2s'
-                                  }}
-                                >
-                                  <div style={{
-                                    display: 'flex',
-                                    alignItems: 'flex-start',
-                                    gap: '12px'
-                                  }}>
-                                    <div style={{
-                                      width: '36px',
-                                      height: '36px',
-                                      borderRadius: '50%',
-                                      background: getGenreColor(marker.genreRaw),
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      fontSize: '1rem',
-                                      flexShrink: 0
-                                    }}>
-                                      {getGenreEmoji(marker.genreRaw)}
-                                    </div>
-                                    <div style={{ flex: 1 }}>
-                                      <h4 style={{
-                                        color: '#fff',
-                                        fontSize: '0.95rem',
-                                        fontWeight: '600',
-                                        marginBottom: '4px'
-                                      }}>
-                                        {marker.placeName}
-                                      </h4>
-                                      <p style={{
-                                        color: 'rgba(255,255,255,0.5)',
-                                        fontSize: '0.8rem',
-                                        marginBottom: '6px'
-                                      }}>
-                                        {marker.genre} • {marker.placeAddress?.split(',')[0] || ''}
-                                      </p>
-                                      <div style={{
-                                        display: 'flex',
-                                        gap: '12px',
-                                        fontSize: '0.75rem'
-                                      }}>
-                                        {marker.visitCount > 1 && (
-                                          <span style={{ color: '#38bdf8' }}>
-                                            🔄 {marker.visitCount}回検索
-                                          </span>
-                                        )}
-                                        {marker.rating && (
-                                          <span style={{ color: '#fbbf24' }}>
-                                            ★ {marker.rating.toFixed(1)}
-                                          </span>
-                                        )}
-                                        <span style={{ color: 'rgba(255,255,255,0.4)' }}>
-                                          {marker.lastVisit}
-                                        </span>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* サイドバー */}
-                        <div style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '16px'
-                        }}>
-                          {/* 統計 */}
-                          <div style={{
-                            background: 'rgba(30, 30, 46, 0.8)',
-                            borderRadius: '16px',
-                            padding: '20px',
-                            border: '1px solid rgba(139, 92, 246, 0.2)'
-                          }}>
-                            <h3 style={{
-                              color: 'rgba(255,255,255,0.7)',
-                              fontSize: '0.8rem',
-                              textTransform: 'uppercase',
-                              letterSpacing: '1px',
-                              marginBottom: '16px'
-                            }}>
-                              📊 統計
-                            </h3>
-                            <div style={{
-                              display: 'grid',
-                              gridTemplateColumns: '1fr 1fr',
-                              gap: '12px'
-                            }}>
-                              <div style={{
-                                background: 'rgba(255,255,255,0.05)',
-                                borderRadius: '12px',
-                                padding: '14px',
-                                textAlign: 'center'
-                              }}>
-                                <p style={{ color: '#38bdf8', fontSize: '1.5rem', fontWeight: '700' }}>
-                                  {mapData.totalPlaces}
-                                </p>
-                                <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.75rem' }}>
-                                  場所
-                                </p>
-                              </div>
-                              <div style={{
-                                background: 'rgba(255,255,255,0.05)',
-                                borderRadius: '12px',
-                                padding: '14px',
-                                textAlign: 'center'
-                              }}>
-                                <p style={{ color: '#a78bfa', fontSize: '1.5rem', fontWeight: '700' }}>
-                                  {mapData.totalAreas}
-                                </p>
-                                <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.75rem' }}>
-                                  エリア
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* ジャンル別 */}
-                          {mapData.genreBreakdown.length > 0 && (
-                            <div style={{
-                              background: 'rgba(30, 30, 46, 0.8)',
-                              borderRadius: '16px',
-                              padding: '20px',
-                              border: '1px solid rgba(139, 92, 246, 0.2)'
-                            }}>
-                              <h3 style={{
-                                color: 'rgba(255,255,255,0.7)',
-                                fontSize: '0.8rem',
-                                textTransform: 'uppercase',
-                                letterSpacing: '1px',
-                                marginBottom: '16px'
-                              }}>
-                                🍽️ ジャンル別
-                              </h3>
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                {mapData.genreBreakdown.slice(0, 6).map((genre, i) => (
-                                  <div key={i} style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '10px'
-                                  }}>
-                                    <div style={{
-                                      width: '12px',
-                                      height: '12px',
-                                      borderRadius: '50%',
-                                      background: genre.color,
-                                      flexShrink: 0
-                                    }} />
-                                    <span style={{
-                                      flex: 1,
-                                      color: 'rgba(255,255,255,0.8)',
-                                      fontSize: '0.85rem'
-                                    }}>
-                                      {genre.genre}
-                                    </span>
-                                    <span style={{
-                                      color: '#38bdf8',
-                                      fontSize: '0.85rem',
-                                      fontWeight: '600'
-                                    }}>
-                                      {genre.count}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* エリア別 */}
-                          {mapData.areaHeatmap.length > 0 && (
-                            <div style={{
-                              background: 'rgba(30, 30, 46, 0.8)',
-                              borderRadius: '16px',
-                              padding: '20px',
-                              border: '1px solid rgba(139, 92, 246, 0.2)'
-                            }}>
-                              <h3 style={{
-                                color: 'rgba(255,255,255,0.7)',
-                                fontSize: '0.8rem',
-                                textTransform: 'uppercase',
-                                letterSpacing: '1px',
-                                marginBottom: '16px'
-                              }}>
-                                📍 エリア別
-                              </h3>
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                {mapData.areaHeatmap.slice(0, 8).map((area, i) => (
-                                  <span key={i} style={{
-                                    background: `rgba(56, 189, 248, ${0.2 + area.intensity * 0.6})`,
-                                    color: '#fff',
-                                    padding: '6px 12px',
-                                    borderRadius: '20px',
-                                    fontSize: '0.8rem',
-                                    fontWeight: '500'
-                                  }}>
-                                    {area.area} ({area.count})
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div style={{
-                        textAlign: 'center',
-                        padding: '60px 20px',
-                        color: 'rgba(255,255,255,0.5)'
-                      }}>
-                        <div style={{ fontSize: '3rem', marginBottom: '16px' }}>🗺️</div>
-                        <p>位置情報付きの検索結果がありません</p>
-                        <p style={{ fontSize: '0.85rem', marginTop: '8px' }}>
-                          検索を行うと、ここに場所が記録されます
-                        </p>
-                      </div>
-                    )}
-                  </>
-                )}
+                <div
+                  ref={mapContainerRef}
+                  className="map-container"
+                  style={{
+                    height: '500px',
+                    borderRadius: '12px',
+                    overflow: 'hidden',
+                    border: '2px solid #e5e7eb'
+                  }}
+                />
               </>
             )}
           </div>
@@ -2062,864 +1164,1393 @@ export default function HistoryPage() {
 
         {/* 履歴タブ */}
         {activeTab === 'history' && (
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: selectedHistory ? '1fr 1fr' : '1fr',
-            gap: '24px'
-          }}>
-            <div style={{
-              background: 'rgba(30, 30, 46, 0.8)',
-              borderRadius: '20px',
-              padding: '20px',
-              border: '1px solid rgba(139, 92, 246, 0.2)'
-            }}>
-              <h2 style={{
-                color: '#fff',
-                fontSize: '1.1rem',
-                fontWeight: '600',
-                marginBottom: '16px',
+          <div 
+            className="history-content"
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+            }}
+          >
+            <div 
+              className="history-tab-header"
+              style={{
                 display: 'flex',
+                justifyContent: 'space-between',
                 alignItems: 'center',
-                justifyContent: 'space-between'
-              }}>
-                <span>検索履歴 ({totalCount}件)</span>
-              </h2>
+                marginBottom: '16px',
+                flexWrap: 'wrap',
+                gap: '12px'
+              }}
+            >
+              <h2 style={{ margin: 0, color: '#78350f' }}>💾 保存した店舗</h2>
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => setShowAddModal(true)}
+                  className="modal-btn"
+                  style={{
+                    padding: '10px 20px',
+                    background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontWeight: 'bold',
+                    fontSize: '0.9rem',
+                    boxShadow: '0 2px 8px rgba(16, 185, 129, 0.3)'
+                  }}
+                >
+                  ✏️ 手動で追加
+                </button>
+                <span style={{
+                  background: '#fef3c7',
+                  padding: '8px 16px',
+                  borderRadius: '20px',
+                  color: '#78350f',
+                  fontWeight: 'bold'
+                }}>
+                  {totalPlaces}件
+                </span>
+              </div>
+            </div>
 
-              {loading ? (
-                <div style={{
-                  textAlign: 'center',
-                  padding: '40px',
-                  color: 'rgba(255,255,255,0.5)'
-                }}>
-                  読み込み中...
-                </div>
-              ) : error ? (
-                <div style={{
-                  textAlign: 'center',
-                  padding: '40px',
-                  color: '#f87171'
-                }}>
-                  {error}
-                </div>
-              ) : histories.length === 0 ? (
-                <div style={{
-                  textAlign: 'center',
-                  padding: '60px 20px'
-                }}>
-                  <p style={{ fontSize: '3rem', marginBottom: '16px' }}>🍽️</p>
-                  <p style={{ color: 'rgba(255,255,255,0.6)' }}>まだ検索履歴がありません</p>
-                  <a href="/gourmet" style={{
-                    display: 'inline-block',
-                    marginTop: '16px',
-                    padding: '12px 24px',
-                    background: 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)',
-                    color: '#fff',
-                    borderRadius: '30px',
-                    textDecoration: 'none',
-                    fontWeight: '600'
-                  }}>
-                    サーチを始める
-                  </a>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {histories.map(history => (
-                    <div
-                      key={history.id}
-                      style={{
-                        background: selectedHistory?.id === history.id 
-                          ? 'rgba(139, 92, 246, 0.2)' 
-                          : 'rgba(255,255,255,0.05)',
-                        borderRadius: '12px',
-                        padding: '16px',
-                        border: selectedHistory?.id === history.id 
-                          ? '2px solid #8b5cf6' 
-                          : '1px solid rgba(255,255,255,0.1)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        position: 'relative'
-                      }}
-                      onClick={() => fetchDetail(history.id)}
-                    >
-                      {/* 削除ボタン */}
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setDeleteConfirm(history.id)
-                        }}
+            {placesLoading ? (
+              <div style={{ textAlign: 'center', padding: '60px' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🔄</div>
+                <p>読み込み中...</p>
+              </div>
+            ) : savedPlaces.length === 0 ? (
+              <div style={{
+                textAlign: 'center',
+                padding: '60px',
+                background: '#fef3c7',
+                borderRadius: '12px'
+              }}>
+                <div style={{ fontSize: '3rem', marginBottom: '16px' }}>💾</div>
+                <p style={{ color: '#78350f', fontSize: '1.1rem' }}>
+                  まだ保存した店舗がありません
+                </p>
+                <p style={{ color: '#92400e', fontSize: '0.9rem' }}>
+                  検索結果から「保存する」ボタンをクリックしてお店を保存してください
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {savedPlaces.map(place => (
+                  <div
+                    key={place.id}
+                    className="history-item"
+                    style={{
+                      display: 'flex',
+                      gap: '16px',
+                      padding: '16px',
+                      background: place.placeId.startsWith('manual_') ? '#f0fdf4' : '#f9fafb',
+                      borderRadius: '12px',
+                      alignItems: 'flex-start',
+                      flexWrap: 'wrap',
+                      borderLeft: place.placeId.startsWith('manual_') ? '4px solid #10b981' : 'none'
+                    }}
+                  >
+                    {place.photoUrl && (
+                      <img
+                        src={place.photoUrl}
+                        alt=""
                         style={{
-                          position: 'absolute',
-                          top: '12px',
-                          right: '12px',
-                          background: 'rgba(239, 68, 68, 0.2)',
+                          width: '80px',
+                          height: '80px',
+                          objectFit: 'cover',
+                          borderRadius: '8px'
+                        }}
+                      />
+                    )}
+                    <div style={{ flex: 1 }}>
+                      <h3 style={{ margin: '0 0 4px', fontSize: '1.1rem', color: '#1f2937' }}>
+                        {place.placeName}
+                        {place.placeId.startsWith('manual_') && (
+                          <span style={{
+                            marginLeft: '8px',
+                            background: '#d1fae5',
+                            color: '#065f46',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            fontSize: '0.7rem',
+                            verticalAlign: 'middle'
+                          }}>
+                            手動登録
+                          </span>
+                        )}
+                      </h3>
+                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        {place.placeType && (
+                          <span style={{
+                            background: '#dbeafe',
+                            color: '#1e40af',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            fontSize: '0.8rem'
+                          }}>
+                            {translateGenre(place.placeType)}
+                          </span>
+                        )}
+                        {place.placeRating && (
+                          <span style={{ fontSize: '0.9rem', color: '#f59e0b' }}>
+                            ⭐ {place.placeRating.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                      {place.placeAddress && (
+                        <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#6b7280' }}>
+                          📍 {place.placeAddress}
+                        </p>
+                      )}
+                      {place.note && (
+                        <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#6b7280', fontStyle: 'italic' }}>
+                          💬 {place.note}
+                        </p>
+                      )}
+                      <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: '#9ca3af' }}>
+                        保存日: {new Date(place.createdAt).toLocaleDateString('ja-JP')}
+                      </p>
+                    </div>
+                    <div 
+                      className="history-item-actions"
+                      style={{ 
+                        display: 'flex', 
+                        flexDirection: 'row', 
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                        justifyContent: 'flex-end'
+                      }}
+                    >
+                      {/* Google マップリンク（既存URLまたは緯度経度から生成） */}
+                      {(place.placeGoogleMapsUri || (place.placeLat && place.placeLng)) && (
+                        <a
+                          href={place.placeGoogleMapsUri || `https://www.google.com/maps?q=${place.placeLat},${place.placeLng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="modal-btn"
+                          style={{
+                            padding: '8px 16px',
+                            background: '#4285f4',
+                            color: 'white',
+                            borderRadius: '6px',
+                            textDecoration: 'none',
+                            fontSize: '0.85rem',
+                            textAlign: 'center',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          Google マップ
+                        </a>
+                      )}
+                      <button
+                        onClick={() => startEditing(place)}
+                        className="modal-btn"
+                        style={{
+                          padding: '8px 16px',
+                          background: '#dbeafe',
+                          color: '#1d4ed8',
                           border: 'none',
                           borderRadius: '6px',
-                          padding: '6px 10px',
-                          color: '#f87171',
-                          fontSize: '0.8rem',
-                          cursor: 'pointer'
+                          cursor: 'pointer',
+                          fontSize: '0.85rem',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        ✏️ 編集
+                      </button>
+                      <button
+                        onClick={() => deleteSavedPlace(place.placeId)}
+                        className="modal-btn"
+                        style={{
+                          padding: '8px 16px',
+                          background: '#fee2e2',
+                          color: '#dc2626',
+                          border: 'none',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          fontSize: '0.85rem',
+                          whiteSpace: 'nowrap'
                         }}
                       >
                         削除
                       </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
-                      {/* 削除確認 */}
-                      {deleteConfirm === history.id && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          style={{
-                            position: 'absolute',
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            background: 'rgba(0,0,0,0.95)',
-                            borderRadius: '12px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '16px',
-                            zIndex: 10
-                          }}
-                        >
-                          <p style={{ color: '#fff', fontSize: '0.95rem' }}>
-                            この履歴を削除しますか？
-                          </p>
-                          <div style={{ display: 'flex', gap: '12px' }}>
+            {/* 手動入力モーダル */}
+            {showAddModal && (
+              <div 
+                className="modal-overlay"
+                style={{
+                  position: 'fixed',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  background: 'rgba(0,0,0,0.5)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  zIndex: 1000,
+                  padding: '20px'
+                }}
+              >
+                <div 
+                  className="modal-content"
+                  style={{
+                    background: 'white',
+                    borderRadius: '16px',
+                    padding: '24px',
+                    maxWidth: '500px',
+                    width: '100%',
+                    maxHeight: '90vh',
+                    overflowY: 'auto'
+                  }}
+                >
+                  <h3 style={{ margin: '0 0 20px', color: '#78350f' }}>✏️ 店舗を手動で追加</h3>
+                  
+                  {/* 🔍 店舗検索 */}
+                  <div style={{ 
+                    background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
+                    borderRadius: '12px',
+                    padding: '16px',
+                    marginBottom: '16px'
+                  }}>
+                    <label style={{ display: 'block', marginBottom: '8px', fontWeight: 'bold', color: '#78350f' }}>
+                      🔍 キーワードで店舗を検索
+                    </label>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <input
+                        type="text"
+                        placeholder="例: 渋谷 ラーメン"
+                        value={searchKeyword}
+                        onChange={(e) => setSearchKeyword(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && searchPlaces()}
+                        style={{
+                          flex: 1,
+                          padding: '10px 12px',
+                          border: '2px solid #f59e0b',
+                          borderRadius: '8px',
+                          fontSize: '1rem'
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={searchPlaces}
+                        disabled={searching || !searchKeyword.trim()}
+                        style={{
+                          padding: '10px 20px',
+                          background: searching ? '#9ca3af' : '#f59e0b',
+                          color: 'white',
+                          border: 'none',
+                          borderRadius: '8px',
+                          fontWeight: 'bold',
+                          cursor: searching ? 'not-allowed' : 'pointer'
+                        }}
+                      >
+                        {searching ? '...' : '検索'}
+                      </button>
+                    </div>
+                    
+                    {/* 検索結果 */}
+                    {searchResults.length > 0 && (
+                      <div style={{ marginTop: '12px' }}>
+                        <p style={{ fontSize: '0.85rem', color: '#78350f', marginBottom: '8px', fontWeight: 'bold' }}>
+                          ✨ 検索結果（クリックで選択）
+                        </p>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {searchResults.map((result) => (
                             <button
-                              onClick={() => deleteHistory(history.id)}
+                              key={result.id}
+                              type="button"
+                              onClick={() => selectSearchResult(result)}
                               style={{
-                                padding: '8px 20px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                background: '#ef4444',
-                                color: '#fff',
-                                fontWeight: '600',
-                                cursor: 'pointer'
+                                padding: '12px',
+                                background: 'white',
+                                border: '2px solid #fbbf24',
+                                borderRadius: '8px',
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s',
+                                display: 'flex',
+                                gap: '12px',
+                                alignItems: 'flex-start'
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.borderColor = '#f59e0b'
+                                e.currentTarget.style.background = '#fffbeb'
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.borderColor = '#fbbf24'
+                                e.currentTarget.style.background = 'white'
                               }}
                             >
-                              削除
+                              {result.photos && result.photos[0] && (
+                                <img
+                                  src={result.photos[0]}
+                                  alt=""
+                                  style={{
+                                    width: '60px',
+                                    height: '60px',
+                                    objectFit: 'cover',
+                                    borderRadius: '6px',
+                                    flexShrink: 0
+                                  }}
+                                />
+                              )}
+                              <div style={{ flex: 1 }}>
+                                <div style={{ fontWeight: 'bold', color: '#78350f', marginBottom: '4px' }}>
+                                  {result.name}
+                                </div>
+                                <div style={{ fontSize: '0.8rem', color: '#6b7280' }}>
+                                  {result.address}
+                                </div>
+                                {result.rating && (
+                                  <div style={{ fontSize: '0.8rem', color: '#f59e0b', marginTop: '4px' }}>
+                                    ⭐ {result.rating.toFixed(1)}
+                                  </div>
+                                )}
+                              </div>
                             </button>
-                            <button
-                              onClick={() => setDeleteConfirm(null)}
-                              style={{
-                                padding: '8px 20px',
-                                borderRadius: '6px',
-                                border: '1px solid rgba(255,255,255,0.3)',
-                                background: 'transparent',
-                                color: '#fff',
-                                fontWeight: '600',
-                                cursor: 'pointer'
-                              }}
-                            >
-                              キャンセル
-                            </button>
-                          </div>
+                          ))}
                         </div>
-                      )}
+                      </div>
+                    )}
+                  </div>
 
-                      {/* 気分パス */}
-                      <div style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                        marginBottom: '10px',
-                        paddingRight: '60px'
-                      }}>
-                        {history.moodPath.map((word, i) => (
-                          <span key={i} style={{
-                            background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
-                            color: '#fff',
-                            padding: '4px 10px',
-                            borderRadius: '12px',
-                            fontSize: '0.85rem',
-                            fontWeight: '500'
-                          }}>
-                            {word}
-                          </span>
-                        ))}
-                        {history.freewords?.map((word, i) => (
-                          <span key={`fw-${i}`} style={{
-                            background: 'rgba(139, 92, 246, 0.5)',
-                            color: '#fff',
-                            padding: '4px 10px',
-                            borderRadius: '12px',
-                            fontSize: '0.85rem',
-                            fontWeight: '500'
-                          }}>
-                            {word}
-                          </span>
+                  <div style={{ 
+                    borderTop: '1px dashed #e5e7eb',
+                    paddingTop: '16px',
+                    marginBottom: '8px',
+                    textAlign: 'center',
+                    color: '#9ca3af',
+                    fontSize: '0.85rem'
+                  }}>
+                    または直接入力
+                  </div>
+
+                  {/* 写真選択エリア（検索で選択した場合に表示） */}
+                  {availablePhotos.length > 0 && (
+                    <div style={{
+                      background: '#f0fdf4',
+                      borderRadius: '12px',
+                      padding: '16px',
+                      marginBottom: '8px'
+                    }}>
+                      <label style={{ display: 'block', marginBottom: '10px', fontWeight: 'bold', color: '#166534' }}>
+                        📷 サムネイル画像を選択
+                      </label>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {availablePhotos.map((photo, index) => (
+                          <button
+                            key={index}
+                            type="button"
+                            onClick={() => setSelectedPhotoUrl(photo)}
+                            style={{
+                              padding: 0,
+                              border: selectedPhotoUrl === photo ? '3px solid #10b981' : '3px solid transparent',
+                              borderRadius: '8px',
+                              cursor: 'pointer',
+                              overflow: 'hidden',
+                              background: 'white',
+                              transition: 'all 0.2s'
+                            }}
+                          >
+                            <img
+                              src={photo}
+                              alt={`写真 ${index + 1}`}
+                              style={{
+                                width: '70px',
+                                height: '70px',
+                                objectFit: 'cover',
+                                display: 'block'
+                              }}
+                            />
+                          </button>
                         ))}
                       </div>
-
-                      {/* 日時と結果数 */}
-                      <div style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        color: 'rgba(255,255,255,0.5)',
-                        fontSize: '0.85rem'
-                      }}>
-                        <span>{formatDate(history.createdAt)}</span>
-                        <span>{history.resultCount}件の結果</span>
-                      </div>
-
-                      {history.address && (
-                        <p style={{
-                          color: 'rgba(255,255,255,0.4)',
-                          fontSize: '0.8rem',
-                          marginTop: '6px'
-                        }}>
-                          📍 {history.address}
+                      {selectedPhotoUrl && (
+                        <p style={{ fontSize: '0.8rem', color: '#16a34a', marginTop: '8px', marginBottom: 0 }}>
+                          ✓ 選択中: {availablePhotos.indexOf(selectedPhotoUrl) + 1}枚目
                         </p>
                       )}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                  )}
 
-            {/* 詳細表示 */}
-            {selectedHistory && (
-              <div style={{
-                background: 'rgba(30, 30, 46, 0.8)',
-                borderRadius: '20px',
-                padding: '24px',
-                border: '1px solid rgba(139, 92, 246, 0.2)',
-                position: 'sticky',
-                top: '20px',
-                maxHeight: 'calc(100vh - 40px)',
-                overflowY: 'auto'
-              }}>
-                <div style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '20px'
-                }}>
-                  <h2 style={{
-                    color: '#fff',
-                    fontSize: '1.2rem',
-                    fontWeight: '600'
-                  }}>
-                    検索詳細
-                  </h2>
-                  <button
-                    onClick={() => setSelectedHistory(null)}
-                    style={{
-                      background: 'rgba(255,255,255,0.1)',
-                      border: 'none',
-                      borderRadius: '6px',
-                      padding: '8px 12px',
-                      color: 'rgba(255,255,255,0.7)',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ✕ 閉じる
-                  </button>
-                </div>
-
-                {detailLoading ? (
-                  <div style={{
-                    textAlign: 'center',
-                    padding: '40px',
-                    color: 'rgba(255,255,255,0.5)'
-                  }}>
-                    読み込み中...
-                  </div>
-                ) : (
-                  <>
-                    <div style={{
-                      background: 'rgba(255,255,255,0.05)',
-                      borderRadius: '12px',
-                      padding: '16px',
-                      marginBottom: '20px'
-                    }}>
-                      <p style={{
-                        color: 'rgba(255,255,255,0.5)',
-                        fontSize: '0.85rem',
-                        marginBottom: '8px'
-                      }}>
-                        検索した気分
-                      </p>
-                      <p style={{
-                        color: '#fff',
-                        fontSize: '1rem',
-                        fontWeight: '500'
-                      }}>
-                        {formatMoodPath(selectedHistory.moodPath, selectedHistory.freewords || [])}
-                      </p>
-                      
-                      {selectedHistory.address && (
-                        <>
-                          <p style={{
-                            color: 'rgba(255,255,255,0.5)',
-                            fontSize: '0.85rem',
-                            marginTop: '12px',
-                            marginBottom: '4px'
-                          }}>
-                            検索場所
-                          </p>
-                          <p style={{ color: '#fff', fontSize: '0.95rem' }}>
-                            📍 {selectedHistory.address}
-                          </p>
-                        </>
-                      )}
-                      
-                      <p style={{
-                        color: 'rgba(255,255,255,0.4)',
-                        fontSize: '0.8rem',
-                        marginTop: '12px'
-                      }}>
-                        {formatDate(selectedHistory.createdAt)}
-                      </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    {/* 店舗名 */}
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                        店舗名 <span style={{ color: '#dc2626' }}>*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={manualForm.placeName}
+                        onChange={(e) => setManualForm(prev => ({ ...prev, placeName: e.target.value }))}
+                        placeholder="例: 山田食堂"
+                        style={{
+                          width: '100%',
+                          padding: '12px',
+                          border: '2px solid #e5e7eb',
+                          borderRadius: '8px',
+                          fontSize: '1rem',
+                          boxSizing: 'border-box'
+                        }}
+                      />
                     </div>
 
-                    <h3 style={{
-                      color: '#fff',
-                      fontSize: '1rem',
-                      fontWeight: '600',
-                      marginBottom: '12px'
-                    }}>
-                      おすすめされた店舗 ({selectedHistory.places?.length || 0}件)
-                    </h3>
+                    {/* 住所（都道府県→市区町村→町域） */}
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                        住所
+                      </label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {/* 都道府県 */}
+                        <select
+                          value={manualForm.prefecture}
+                          onChange={(e) => {
+                            const pref = e.target.value
+                            setManualForm(prev => ({ ...prev, prefecture: pref, city: '', town: '' }))
+                            setTowns([])
+                            fetchCities(pref)
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '12px',
+                            border: '2px solid #e5e7eb',
+                            borderRadius: '8px',
+                            fontSize: '1rem',
+                            boxSizing: 'border-box',
+                            background: 'white'
+                          }}
+                        >
+                          <option value="">都道府県を選択</option>
+                          {prefectures.map(pref => (
+                            <option key={pref} value={pref}>{pref}</option>
+                          ))}
+                        </select>
 
-                    {selectedHistory.places && selectedHistory.places.length > 0 ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        {selectedHistory.places.map((place, index) => (
-                          <div
-                            key={place.id}
+                        {/* 市区町村 */}
+                        {manualForm.prefecture && (
+                          <select
+                            value={manualForm.city}
+                            onChange={(e) => {
+                              const city = e.target.value
+                              // 市区町村の緯度経度を設定
+                              const cityInfo = citiesData.find(c => c.city === city)
+                              setManualForm(prev => ({
+                                ...prev,
+                                city,
+                                town: '',
+                                lat: cityInfo?.lat || null,
+                                lng: cityInfo?.lng || null
+                              }))
+                              fetchTowns(manualForm.prefecture, city)
+                            }}
+                            disabled={loadingGeo}
                             style={{
-                              background: 'rgba(255,255,255,0.05)',
-                              borderRadius: '10px',
-                              padding: '14px',
-                              border: '1px solid rgba(255,255,255,0.1)'
+                              width: '100%',
+                              padding: '12px',
+                              border: '2px solid #e5e7eb',
+                              borderRadius: '8px',
+                              fontSize: '1rem',
+                              boxSizing: 'border-box',
+                              background: loadingGeo ? '#f3f4f6' : 'white'
                             }}
                           >
-                            <div style={{
-                              display: 'flex',
-                              alignItems: 'flex-start',
-                              gap: '10px'
-                            }}>
-                              <span style={{
-                                background: 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)',
-                                color: '#fff',
-                                width: '24px',
-                                height: '24px',
-                                borderRadius: '50%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: '0.8rem',
-                                fontWeight: '700',
-                                flexShrink: 0
-                              }}>
-                                {index + 1}
-                              </span>
-                              <div style={{ flex: 1 }}>
-                                <h4 style={{
-                                  color: '#fff',
-                                  fontSize: '0.95rem',
-                                  fontWeight: '600',
-                                  marginBottom: '4px'
-                                }}>
-                                  {place.placeName}
-                                </h4>
-                                
-                                {place.placeRating && (
-                                  <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
-                                    marginBottom: '6px'
-                                  }}>
-                                    <span style={{ color: '#f59e0b' }}>★</span>
-                                    <span style={{ color: '#fff', fontSize: '0.85rem' }}>
-                                      {place.placeRating.toFixed(1)}
-                                    </span>
-                                    {place.placeReviewCount && (
-                                      <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.8rem' }}>
-                                        ({place.placeReviewCount}件)
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
+                            <option value="">{loadingGeo ? '読み込み中...' : '市区町村を選択'}</option>
+                            {cities.map(city => (
+                              <option key={city} value={city}>{city}</option>
+                            ))}
+                          </select>
+                        )}
 
-                                {place.aiReason && (
-                                  <p style={{
-                                    color: 'rgba(255,255,255,0.7)',
-                                    fontSize: '0.85rem',
-                                    lineHeight: '1.5',
-                                    marginTop: '8px',
-                                    padding: '8px',
-                                    background: 'rgba(139, 92, 246, 0.1)',
-                                    borderRadius: '6px',
-                                    borderLeft: '3px solid #8b5cf6'
-                                  }}>
-                                    💡 {place.aiReason}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
+                        {/* 町域 */}
+                        {manualForm.city && (
+                          <select
+                            value={manualForm.town}
+                            onChange={(e) => {
+                              const townName = e.target.value
+                              // 町域の緯度経度を設定（より正確な位置）
+                              const townInfo = towns.find(t => t.name === townName)
+                              setManualForm(prev => ({
+                                ...prev,
+                                town: townName,
+                                lat: townInfo?.lat || prev.lat,
+                                lng: townInfo?.lng || prev.lng
+                              }))
+                            }}
+                            disabled={loadingGeo}
+                            style={{
+                              width: '100%',
+                              padding: '12px',
+                              border: '2px solid #e5e7eb',
+                              borderRadius: '8px',
+                              fontSize: '1rem',
+                              boxSizing: 'border-box',
+                              background: loadingGeo ? '#f3f4f6' : 'white'
+                            }}
+                          >
+                            <option value="">{loadingGeo ? '読み込み中...' : '町域を選択（任意）'}</option>
+                            {towns.map(town => (
+                              <option key={town.name} value={town.name}>{town.name}</option>
+                            ))}
+                          </select>
+                        )}
+
+                        {/* 選択中の住所プレビュー */}
+                        {(manualForm.prefecture || manualForm.city || manualForm.town) && (
+                          <div style={{
+                            padding: '8px 12px',
+                            background: '#f0fdf4',
+                            borderRadius: '6px',
+                            fontSize: '0.9rem',
+                            color: '#065f46'
+                          }}>
+                            📍 {[manualForm.prefecture, manualForm.city, manualForm.town].filter(Boolean).join('')}
                           </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* ジャンル */}
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                        ジャンル
+                      </label>
+                      <select
+                        value={manualForm.placeType}
+                        onChange={(e) => setManualForm(prev => ({ ...prev, placeType: e.target.value }))}
+                        style={{
+                          width: '100%',
+                          padding: '12px',
+                          border: '2px solid #e5e7eb',
+                          borderRadius: '8px',
+                          fontSize: '1rem',
+                          boxSizing: 'border-box',
+                          background: 'white'
+                        }}
+                      >
+                        <option value="restaurant">レストラン</option>
+                        <option value="japanese_restaurant">和食</option>
+                        <option value="ramen_restaurant">ラーメン</option>
+                        <option value="sushi_restaurant">寿司</option>
+                        <option value="chinese_restaurant">中華</option>
+                        <option value="italian_restaurant">イタリアン</option>
+                        <option value="korean_restaurant">韓国料理</option>
+                        <option value="indian_restaurant">インド料理</option>
+                        <option value="thai_restaurant">タイ料理</option>
+                        <option value="fast_food_restaurant">ファストフード</option>
+                        <option value="cafe">カフェ</option>
+                        <option value="bar">バー</option>
+                        <option value="dessert_shop">スイーツ</option>
+                      </select>
+                    </div>
+
+                    {/* 評価（0.5刻み） */}
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                        評価
+                        {manualForm.placeRating && (
+                          <span style={{ marginLeft: '8px', color: '#f59e0b' }}>
+                            ⭐ {manualForm.placeRating}
+                          </span>
+                        )}
+                      </label>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map(rating => (
+                          <button
+                            key={rating}
+                            type="button"
+                            onClick={() => setManualForm(prev => ({ 
+                              ...prev, 
+                              placeRating: prev.placeRating === String(rating) ? '' : String(rating) 
+                            }))}
+                            style={{
+                              padding: '8px 12px',
+                              borderRadius: '6px',
+                              border: manualForm.placeRating === String(rating) 
+                                ? '2px solid #f59e0b' 
+                                : '2px solid #e5e7eb',
+                              background: manualForm.placeRating === String(rating)
+                                ? 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)'
+                                : 'white',
+                              color: manualForm.placeRating === String(rating) ? '#92400e' : '#374151',
+                              cursor: 'pointer',
+                              fontSize: '0.9rem',
+                              fontWeight: manualForm.placeRating === String(rating) ? 'bold' : 'normal',
+                              transition: 'all 0.2s'
+                            }}
+                          >
+                            {rating}
+                          </button>
                         ))}
                       </div>
-                    ) : (
-                      <p style={{
-                        color: 'rgba(255,255,255,0.4)',
-                        textAlign: 'center',
-                        padding: '20px'
-                      }}>
-                        店舗情報がありません
-                      </p>
-                    )}
-                  </>
-                )}
+                    </div>
+
+                    {/* メモ */}
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                        メモ
+                      </label>
+                      <textarea
+                        value={manualForm.note}
+                        onChange={(e) => setManualForm(prev => ({ ...prev, note: e.target.value }))}
+                        placeholder="例: ランチがおすすめ！"
+                        rows={3}
+                        style={{
+                          width: '100%',
+                          padding: '12px',
+                          border: '2px solid #e5e7eb',
+                          borderRadius: '8px',
+                          fontSize: '1rem',
+                          boxSizing: 'border-box',
+                          resize: 'vertical'
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* ボタン */}
+                  <div style={{
+                    display: 'flex',
+                    gap: '12px',
+                    marginTop: '24px',
+                    justifyContent: 'flex-end'
+                  }}>
+                    <button
+                      onClick={() => {
+                        setSearchKeyword('')
+                        setSearchResults([])
+                        setSelectedPhotoUrl('')
+                        setAvailablePhotos([])
+                        setShowAddModal(false)
+                      }}
+                      disabled={addingPlace}
+                      style={{
+                        padding: '12px 24px',
+                        background: '#f3f4f6',
+                        color: '#374151',
+                        border: 'none',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontWeight: 'bold'
+                      }}
+                    >
+                      キャンセル
+                    </button>
+                    <button
+                      onClick={handleAddManualPlace}
+                      disabled={addingPlace || !manualForm.placeName.trim()}
+                      style={{
+                        padding: '12px 24px',
+                        background: !manualForm.placeName.trim() ? '#d1d5db' : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '8px',
+                        cursor: !manualForm.placeName.trim() ? 'not-allowed' : 'pointer',
+                        fontWeight: 'bold'
+                      }}
+                    >
+                      {addingPlace ? '保存中...' : '保存する'}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
+
           </div>
         )}
 
         {/* AI分析タブ */}
         {activeTab === 'analysis' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {/* 分析ボタン */}
+          <div 
+            className="history-content analysis-section"
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+            }}
+          >
+            <h2 style={{ margin: '0 0 16px', color: '#78350f' }}>🤖 AI嗜好分析</h2>
+
             <div style={{
-              background: 'linear-gradient(135deg, #1e1e2e 0%, #2d1b4e 100%)',
-              borderRadius: '20px',
-              padding: '32px',
-              textAlign: 'center',
-              border: '1px solid rgba(139, 92, 246, 0.3)'
+              background: '#fef3c7',
+              padding: '16px',
+              borderRadius: '12px',
+              marginBottom: '20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px'
             }}>
-              <h2 style={{
-                color: '#fff',
-                fontSize: '1.5rem',
-                fontWeight: '700',
-                marginBottom: '12px'
-              }}>
-                🧠 AI嗜好分析
-              </h2>
-              <p style={{
-                color: 'rgba(255,255,255,0.6)',
-                marginBottom: '24px'
-              }}>
-                検索履歴からあなたの食の好みをAIが分析します
-              </p>
+              <div>
+                <span style={{ fontWeight: 'bold', color: '#78350f' }}>保存店舗数: {savedCount}件</span>
+                <span style={{ marginLeft: '8px', color: '#92400e', fontSize: '0.9rem' }}>
+                  （分析には3件以上必要）
+                </span>
+              </div>
               <button
                 onClick={runAnalysis}
-                disabled={analyzing || totalCount < 3}
+                disabled={analyzing || savedCount < 3}
                 style={{
-                  padding: '14px 40px',
-                  borderRadius: '30px',
+                  padding: '12px 24px',
+                  background: savedCount < 3 ? '#d1d5db' : 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
+                  color: 'white',
                   border: 'none',
-                  background: analyzing || totalCount < 3 
-                    ? 'rgba(255,255,255,0.1)'
-                    : 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)',
-                  color: analyzing || totalCount < 3 ? 'rgba(255,255,255,0.4)' : '#fff',
-                  fontWeight: '600',
-                  fontSize: '1rem',
-                  cursor: analyzing || totalCount < 3 ? 'not-allowed' : 'pointer',
-                  boxShadow: analyzing || totalCount < 3 ? 'none' : '0 4px 20px rgba(139, 92, 246, 0.4)',
-                  transition: 'all 0.3s'
+                  borderRadius: '8px',
+                  cursor: savedCount < 3 ? 'not-allowed' : 'pointer',
+                  fontWeight: 'bold',
+                  fontSize: '1rem'
                 }}
               >
-                {analyzing ? '🔄 分析中...' : '履歴を分析する'}
+                {analyzing ? '分析中...' : '🤖 AIで分析する'}
               </button>
-              {totalCount < 3 && (
-                <p style={{
-                  color: '#f472b6',
-                  fontSize: '0.85rem',
-                  marginTop: '12px'
-                }}>
-                  ※ 分析には最低3件の検索履歴が必要です（現在: {totalCount}件）
-                </p>
-              )}
             </div>
 
-            {/* 分析結果 */}
-            {preference?.analyzed && preference.preference && (
+            {preferenceLoading ? (
+              <div style={{ textAlign: 'center', padding: '60px' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🔄</div>
+                <p>読み込み中...</p>
+              </div>
+            ) : !preference ? (
               <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                gap: '20px'
+                textAlign: 'center',
+                padding: '60px',
+                background: '#f3f4f6',
+                borderRadius: '12px'
               }}>
+                <div style={{ fontSize: '3rem', marginBottom: '16px' }}>🤖</div>
+                <p style={{ color: '#4b5563', fontSize: '1.1rem' }}>
+                  まだ分析が行われていません
+                </p>
+                <p style={{ color: '#6b7280', fontSize: '0.9rem' }}>
+                  上の「AIで分析する」ボタンをクリックしてください
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 {/* サマリー */}
-                <ReportCard title="📝 あなたの食の傾向" gradient>
-                  <p style={{
-                    color: '#fff',
-                    fontSize: '1rem',
-                    lineHeight: '1.8'
-                  }}>
-                    {preference.preference.preferenceSummary}
+                <div style={{
+                  background: 'linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%)',
+                  padding: '20px',
+                  borderRadius: '12px'
+                }}>
+                  <h3 style={{ margin: '0 0 12px', color: '#5b21b6' }}>📝 あなたの食の傾向</h3>
+                  <p style={{ margin: 0, fontSize: '1.1rem', lineHeight: 1.6, color: '#4c1d95' }}>
+                    {preference.preferenceSummary}
                   </p>
-                </ReportCard>
-
-                {/* レーダーチャート */}
-                {preference.preference.tasteScores && (
-                  <ReportCard title="📊 味覚プロファイル">
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <RadarChart scores={preference.preference.tasteScores} />
-                    </div>
-                  </ReportCard>
-                )}
+                </div>
 
                 {/* 好きなジャンル */}
-                {preference.preference.favoriteCuisines && preference.preference.favoriteCuisines.length > 0 && (
-                  <ReportCard title="🍽️ 好きなジャンル">
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                      {preference.preference.favoriteCuisines.map((cuisine, i) => (
+                {preference.favoriteCuisines && preference.favoriteCuisines.length > 0 && (
+                  <div>
+                    <h3 style={{ margin: '0 0 12px', color: '#78350f' }}>🍽️ 好きな料理ジャンル</h3>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {preference.favoriteCuisines.map((cuisine, i) => (
                         <span key={i} style={{
-                          background: 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)',
-                          color: '#fff',
+                          background: '#fef3c7',
+                          color: '#92400e',
                           padding: '8px 16px',
                           borderRadius: '20px',
-                          fontSize: '0.9rem',
-                          fontWeight: '500'
+                          fontWeight: 'bold'
                         }}>
                           {cuisine}
                         </span>
                       ))}
                     </div>
-                  </ReportCard>
+                  </div>
                 )}
 
-                {/* よく選ぶ気分 */}
-                {preference.preference.favoriteMoods && preference.preference.favoriteMoods.length > 0 && (
-                  <ReportCard title="💭 よく選ぶ気分">
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                      {preference.preference.favoriteMoods.map((mood, i) => (
-                        <span key={i} style={{
-                          background: '#f59e0b',
-                          color: '#fff',
-                          padding: '8px 16px',
-                          borderRadius: '20px',
-                          fontSize: '0.9rem',
-                          fontWeight: '500'
+                {/* 味覚スコア */}
+                {preference.tasteScores && (
+                  <div>
+                    <h3 style={{ margin: '0 0 12px', color: '#78350f' }}>📊 味覚プロファイル</h3>
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                      gap: '12px'
+                    }}>
+                      {[
+                        { key: 'spicy', label: '🌶️ 辛いもの', value: preference.tasteScores.spicy },
+                        { key: 'sweet', label: '🍰 甘いもの', value: preference.tasteScores.sweet },
+                        { key: 'salty', label: '🧂 しょっぱい', value: preference.tasteScores.salty },
+                        { key: 'sour', label: '🍋 酸っぱい', value: preference.tasteScores.sour },
+                        { key: 'healthy', label: '🥗 ヘルシー', value: preference.tasteScores.healthy },
+                        { key: 'volume', label: '🍖 ガッツリ', value: preference.tasteScores.volume },
+                      ].map(item => (
+                        <div key={item.key} style={{
+                          background: '#f3f4f6',
+                          padding: '12px',
+                          borderRadius: '8px'
                         }}>
-                          {mood}
-                        </span>
+                          <div style={{ fontSize: '0.85rem', marginBottom: '8px' }}>{item.label}</div>
+                          <div style={{
+                            height: '8px',
+                            background: '#e5e7eb',
+                            borderRadius: '4px',
+                            overflow: 'hidden'
+                          }}>
+                            <div style={{
+                              width: `${item.value}%`,
+                              height: '100%',
+                              background: 'linear-gradient(90deg, #f59e0b, #ef4444)',
+                              borderRadius: '4px'
+                            }} />
+                          </div>
+                          <div style={{
+                            fontSize: '0.8rem',
+                            color: '#6b7280',
+                            marginTop: '4px',
+                            textAlign: 'right'
+                          }}>
+                            {item.value}%
+                          </div>
+                        </div>
                       ))}
                     </div>
-                  </ReportCard>
+                  </div>
                 )}
 
                 {/* インサイト */}
-                {preference.preference.insights && preference.preference.insights.length > 0 && (
-                  <ReportCard title="💡 発見された傾向">
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      {preference.preference.insights.map((insight, i) => (
-                        <div key={i} style={{
-                          color: 'rgba(255,255,255,0.8)',
-                          fontSize: '0.9rem',
-                          padding: '12px 16px',
-                          background: 'rgba(139, 92, 246, 0.15)',
-                          borderRadius: '8px',
-                          borderLeft: '3px solid #8b5cf6'
-                        }}>
-                          {insight}
-                        </div>
+                {preference.insights && preference.insights.length > 0 && (
+                  <div>
+                    <h3 style={{ margin: '0 0 12px', color: '#78350f' }}>💡 分析インサイト</h3>
+                    <ul style={{
+                      margin: 0,
+                      paddingLeft: '20px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px'
+                    }}>
+                      {preference.insights.map((insight, i) => (
+                        <li key={i} style={{ color: '#4b5563', lineHeight: 1.5 }}>{insight}</li>
                       ))}
-                    </div>
-                  </ReportCard>
+                    </ul>
+                  </div>
                 )}
 
                 {/* おすすめ */}
-                {preference.preference.recommendations && preference.preference.recommendations.length > 0 && (
-                  <ReportCard title="✨ おすすめポイント">
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      {preference.preference.recommendations.map((rec, i) => (
-                        <div key={i} style={{
-                          color: 'rgba(255,255,255,0.8)',
-                          fontSize: '0.9rem',
-                          padding: '12px 16px',
-                          background: 'rgba(245, 158, 11, 0.15)',
-                          borderRadius: '8px',
-                          borderLeft: '3px solid #f59e0b'
-                        }}>
-                          {rec}
-                        </div>
+                {preference.recommendations && preference.recommendations.length > 0 && (
+                  <div style={{
+                    background: '#ecfdf5',
+                    padding: '16px',
+                    borderRadius: '12px'
+                  }}>
+                    <h3 style={{ margin: '0 0 12px', color: '#065f46' }}>✨ おすすめ</h3>
+                    <ul style={{ margin: 0, paddingLeft: '20px' }}>
+                      {preference.recommendations.map((rec, i) => (
+                        <li key={i} style={{ color: '#047857', marginBottom: '4px' }}>{rec}</li>
                       ))}
-                    </div>
-                  </ReportCard>
+                    </ul>
+                  </div>
                 )}
 
+                {/* 分析情報 */}
                 <div style={{
-                  gridColumn: '1 / -1',
-                  textAlign: 'center',
-                  padding: '16px',
-                  color: 'rgba(255,255,255,0.4)',
-                  fontSize: '0.85rem'
+                  fontSize: '0.85rem',
+                  color: '#9ca3af',
+                  textAlign: 'right'
                 }}>
-                  最終分析: {preference.preference.lastAnalyzedAt 
-                    ? formatDate(preference.preference.lastAnalyzedAt)
-                    : '未分析'
-                  }（{preference.preference.analysisCount}件の履歴を元に分析）
+                  {preference.analysisCount}件の店舗を分析
+                  {preference.lastAnalyzedAt && (
+                    <span> • 最終分析: {new Date(preference.lastAnalyzedAt).toLocaleString('ja-JP')}</span>
+                  )}
                 </div>
-              </div>
-            )}
-
-            {!preference?.analyzed && totalCount >= 3 && (
-              <div style={{
-                textAlign: 'center',
-                padding: '40px',
-                color: 'rgba(255,255,255,0.5)'
-              }}>
-                <p>「履歴を分析する」ボタンを押すと、AIがあなたの食の好みを分析します</p>
               </div>
             )}
           </div>
         )}
       </div>
 
-      {/* 分析結果モーダル */}
-      {showAnalysisModal && analysisResult && (
-        <div
+      {/* 編集モーダル（全タブ共通） */}
+      {showEditModal && editingPlace && (
+        <div 
+          className="modal-overlay"
           style={{
             position: 'fixed',
             top: 0,
             left: 0,
             right: 0,
             bottom: 0,
-            background: 'rgba(0,0,0,0.9)',
+            background: 'rgba(0,0,0,0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 1000,
             padding: '20px'
           }}
-          onClick={() => setShowAnalysisModal(false)}
         >
-          <div
+          <div 
+            className="modal-content"
             style={{
-              background: 'linear-gradient(135deg, #1e1e2e 0%, #2d1b4e 100%)',
-              borderRadius: '24px',
-              padding: '40px',
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
               maxWidth: '500px',
               width: '100%',
-              maxHeight: '80vh',
-              overflowY: 'auto',
-              border: '1px solid rgba(139, 92, 246, 0.3)',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.5)'
+              maxHeight: '90vh',
+              overflowY: 'auto'
             }}
-            onClick={e => e.stopPropagation()}
           >
-            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-              <div style={{ fontSize: '4rem', marginBottom: '16px' }}>🎉</div>
-              <h2 style={{
-                color: '#fff',
-                fontSize: '1.8rem',
-                fontWeight: '700'
-              }}>
-                分析完了！
-              </h2>
+            <h3 style={{ margin: '0 0 20px', color: '#1d4ed8' }}>✏️ 店舗情報を編集</h3>
+            
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* 店舗名 */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  店舗名 <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  value={editForm.placeName}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, placeName: e.target.value }))}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    border: '2px solid #e5e7eb',
+                    borderRadius: '8px',
+                    fontSize: '1rem',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* 住所 */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  住所
+                </label>
+                <input
+                  type="text"
+                  value={editForm.placeAddress}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, placeAddress: e.target.value }))}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    border: '2px solid #e5e7eb',
+                    borderRadius: '8px',
+                    fontSize: '1rem',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* カテゴリ */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  カテゴリ
+                </label>
+                <select
+                  value={editForm.placeType}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, placeType: e.target.value }))}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    border: '2px solid #e5e7eb',
+                    borderRadius: '8px',
+                    fontSize: '1rem',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <option value="restaurant">レストラン</option>
+                  <option value="ramen_restaurant">ラーメン</option>
+                  <option value="sushi_restaurant">寿司</option>
+                  <option value="japanese_restaurant">和食</option>
+                  <option value="chinese_restaurant">中華</option>
+                  <option value="italian_restaurant">イタリアン</option>
+                  <option value="korean_restaurant">韓国料理</option>
+                  <option value="cafe">カフェ</option>
+                  <option value="bar">バー</option>
+                </select>
+              </div>
+
+              {/* 評価 */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  評価（1.0〜5.0）
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {[1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0].map(rating => (
+                    <button
+                      key={rating}
+                      type="button"
+                      onClick={() => setEditForm(prev => ({ ...prev, placeRating: rating.toString() }))}
+                      style={{
+                        padding: '8px 12px',
+                        border: `2px solid ${editForm.placeRating === rating.toString() ? '#1d4ed8' : '#e5e7eb'}`,
+                        borderRadius: '6px',
+                        background: editForm.placeRating === rating.toString() ? '#dbeafe' : 'white',
+                        color: editForm.placeRating === rating.toString() ? '#1d4ed8' : '#374151',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s'
+                      }}
+                    >
+                      {rating.toFixed(1)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setEditForm(prev => ({ ...prev, placeRating: '' }))}
+                    style={{
+                      padding: '8px 12px',
+                      border: `2px solid ${editForm.placeRating === '' ? '#1d4ed8' : '#e5e7eb'}`,
+                      borderRadius: '6px',
+                      background: editForm.placeRating === '' ? '#dbeafe' : 'white',
+                      color: editForm.placeRating === '' ? '#1d4ed8' : '#374151',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    なし
+                  </button>
+                </div>
+              </div>
+
+              {/* メモ */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  メモ
+                </label>
+                <textarea
+                  value={editForm.note}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, note: e.target.value }))}
+                  placeholder="例: また行きたい！"
+                  rows={3}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    border: '2px solid #e5e7eb',
+                    borderRadius: '8px',
+                    fontSize: '1rem',
+                    resize: 'vertical',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
             </div>
 
-            <p style={{
-              color: 'rgba(255,255,255,0.8)',
-              fontSize: '1rem',
-              lineHeight: '1.8',
-              marginBottom: '24px',
-              textAlign: 'center'
+            {/* ボタン */}
+            <div style={{
+              display: 'flex',
+              gap: '12px',
+              marginTop: '24px',
+              justifyContent: 'flex-end'
             }}>
-              {analysisResult.preference.preferenceSummary}
-            </p>
-
-            {analysisResult.tasteScores && (
-              <div style={{
-                display: 'flex',
-                justifyContent: 'center',
-                marginBottom: '24px'
-              }}>
-                <RadarChart scores={analysisResult.tasteScores} />
-              </div>
-            )}
-
-            <button
-              onClick={() => setShowAnalysisModal(false)}
-              style={{
-                width: '100%',
-                padding: '16px',
-                borderRadius: '12px',
-                border: 'none',
-                background: 'linear-gradient(135deg, #8b5cf6 0%, #f472b6 100%)',
-                color: '#fff',
-                fontSize: '1rem',
-                fontWeight: '600',
-                cursor: 'pointer',
-                boxShadow: '0 4px 20px rgba(139, 92, 246, 0.4)'
-              }}
-            >
-              閉じる
-            </button>
+              <button
+                onClick={() => {
+                  setShowEditModal(false)
+                  setEditingPlace(null)
+                }}
+                disabled={savingEdit}
+                style={{
+                  padding: '12px 24px',
+                  background: '#f3f4f6',
+                  color: '#374151',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold'
+                }}
+              >
+                キャンセル
+              </button>
+              <button
+                onClick={saveEdit}
+                disabled={savingEdit || !editForm.placeName.trim()}
+                style={{
+                  padding: '12px 24px',
+                  background: !editForm.placeName.trim() ? '#d1d5db' : 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: !editForm.placeName.trim() ? 'not-allowed' : 'pointer',
+                  fontWeight: 'bold'
+                }}
+              >
+                {savingEdit ? '保存中...' : '保存する'}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* モバイル対応スタイル */}
+      {/* レスポンシブスタイル */}
       <style jsx global>{`
-        /* history ページ用のモバイル対応 */
-        
-        /* サブタブのスクロールバー非表示 */
-        .history-subtabs::-webkit-scrollbar {
-          display: none;
+        /* Leaflet attribution スタイル */
+        .leaflet-control-attribution {
+          font-size: 9px !important;
+          background: rgba(255,255,255,0.6) !important;
+          padding: 2px 5px !important;
+        }
+        .leaflet-control-attribution a {
+          color: #666 !important;
         }
         
         /* タブレット用 */
         @media (max-width: 1024px) {
-          .history-page-content {
-            padding: 0 16px !important;
+          .history-container {
+            padding: 16px !important;
           }
         }
         
         /* スマホ用 */
         @media (max-width: 768px) {
           /* ヘッダー */
-          .history-page header h1 {
-            font-size: 1.6rem !important;
-          }
-          
-          /* タブボタン */
-          .history-tabs {
-            flex-wrap: nowrap !important;
-            gap: 6px !important;
-            padding: 0 12px 16px !important;
-            justify-content: center !important;
-          }
-          
-          .history-tab-btn {
-            padding: 10px 14px !important;
-            font-size: 0.8rem !important;
-            flex: 0 0 auto !important;
-            min-width: auto !important;
-          }
-          
-          /* サブタブ - 横スクロール可能に */
-          .history-subtabs {
-            gap: 4px !important;
-            padding: 4px !important;
-            justify-content: flex-start !important;
-            margin: 0 -12px !important;
-            padding-left: 12px !important;
-            padding-right: 12px !important;
-          }
-          
-          .history-subtab-btn {
-            padding: 10px 12px !important;
-            font-size: 0.8rem !important;
-            min-width: 70px !important;
-          }
-          
-          .subtab-label {
-            display: inline !important;
-          }
-          
-          /* カード */
-          .history-report-card {
-            padding: 16px !important;
-            border-radius: 14px !important;
-          }
-          
-          /* グリッド */
-          .history-grid {
-            grid-template-columns: 1fr !important;
+          .history-header {
+            flex-direction: column !important;
             gap: 12px !important;
+            align-items: flex-start !important;
           }
           
-          /* 統計数値 */
-          .history-stat-value {
-            font-size: 2rem !important;
-          }
-          
-          /* 履歴リスト */
-          .history-list-item {
-            padding: 14px !important;
-          }
-          
-          /* 詳細パネル */
-          .history-detail-panel {
-            position: fixed !important;
-            top: 0 !important;
-            left: 0 !important;
-            right: 0 !important;
-            bottom: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            border-radius: 0 !important;
-            z-index: 1000 !important;
-          }
-          
-          /* モーダル */
-          .history-modal {
-            padding: 12px !important;
-          }
-          
-          .history-modal-content {
-            padding: 24px !important;
-            max-height: 90vh !important;
-          }
-          
-          /* SVGチャート */
-          .history-chart svg {
-            max-width: 100% !important;
-            height: auto !important;
-          }
-          
-          /* ボタン */
-          .history-action-btn {
-            padding: 12px 20px !important;
-            font-size: 0.9rem !important;
-            width: 100% !important;
-          }
-        }
-        
-        /* 小さいスマホ用 */
-        @media (max-width: 480px) {
-          .history-tab-btn {
-            padding: 8px 12px !important;
-            font-size: 0.75rem !important;
-          }
-          
-          .history-subtab-btn {
-            padding: 8px 10px !important;
-            font-size: 0.75rem !important;
-            min-width: 60px !important;
-          }
-        }
-        
-        /* 小さいスマホ用 */
-        @media (max-width: 480px) {
-          .history-page header {
-            padding: 24px 12px 12px !important;
-          }
-          
-          .history-page header h1 {
+          .history-header h1 {
             font-size: 1.4rem !important;
           }
           
+          .history-header a {
+            padding: 8px 16px !important;
+            font-size: 0.85rem !important;
+          }
+          
+          /* タブ */
+          .history-tabs {
+            flex-direction: row !important;
+            gap: 4px !important;
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+          }
+          
           .history-tab-btn {
+            padding: 10px 12px !important;
+            font-size: 0.85rem !important;
+            min-width: 90px !important;
+            flex-shrink: 0 !important;
+          }
+          
+          .history-tab-btn div:last-child {
+            font-size: 0.65rem !important;
+            display: none;
+          }
+          
+          /* コンテンツカード */
+          .history-content {
+            padding: 16px !important;
+            border-radius: 12px !important;
+          }
+          
+          .history-content h2 {
+            font-size: 1.2rem !important;
+          }
+          
+          /* 地図コントロール */
+          .map-controls {
+            flex-direction: row !important;
+            gap: 6px !important;
+            flex-wrap: wrap !important;
+            justify-content: flex-end !important;
+          }
+          
+          .map-btn {
+            padding: 6px 10px !important;
+            font-size: 0.8rem !important;
+          }
+          
+          /* 地図コンテナ */
+          .map-container {
+            height: 300px !important;
+          }
+          
+          /* Leaflet attribution スマホ用 */
+          .leaflet-control-attribution {
+            font-size: 8px !important;
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+          
+          /* ジャンル内訳 */
+          .genre-breakdown {
+            display: grid !important;
+            grid-template-columns: repeat(3, 1fr) !important;
+            gap: 6px !important;
+          }
+          
+          .genre-badge {
+            padding: 8px 4px !important;
+            min-width: unset !important;
+            border-radius: 8px !important;
+          }
+          
+          .genre-badge .genre-count {
+            font-size: 1rem !important;
+          }
+          
+          .genre-badge .genre-label {
+            font-size: 0.6rem !important;
+          }
+          
+          /* 履歴アイテム */
+          .history-item {
+            flex-direction: column !important;
+            padding: 12px !important;
+            gap: 12px !important;
+          }
+          
+          .history-item img {
+            width: 100% !important;
+            height: 150px !important;
+            border-radius: 8px !important;
+          }
+          
+          .history-item-actions {
+            width: 100% !important;
+            flex-direction: row !important;
+            justify-content: flex-start !important;
+          }
+          
+          /* モーダル */
+          .modal-overlay {
+            padding: 10px !important;
+          }
+          
+          .modal-content {
+            padding: 16px !important;
+            border-radius: 12px !important;
+            max-height: 92vh !important;
+          }
+          
+          .modal-content h3 {
+            font-size: 1.1rem !important;
+          }
+          
+          /* フォーム入力 */
+          .modal-content input,
+          .modal-content select,
+          .modal-content textarea {
+            font-size: 16px !important;
+            padding: 10px 12px !important;
+          }
+          
+          /* ボタン */
+          .modal-btn {
             padding: 8px 12px !important;
-            font-size: 0.75rem !important;
+            font-size: 0.85rem !important;
           }
           
-          .history-report-card {
+          /* 評価ボタン */
+          .rating-btn {
+            padding: 6px 10px !important;
+            font-size: 0.85rem !important;
+          }
+          
+          /* 検索結果カード */
+          .search-result-card {
+            padding: 10px !important;
+          }
+          
+          /* 写真サムネイル */
+          .photo-thumbnail {
+            width: 50px !important;
+            height: 50px !important;
+          }
+          
+          /* AI分析 */
+          .analysis-section {
+            padding: 14px !important;
+          }
+          
+          .analysis-section h3 {
+            font-size: 1rem !important;
+          }
+          
+          .taste-scores {
+            grid-template-columns: 1fr !important;
+            gap: 8px !important;
+          }
+          
+          .insight-item {
+            padding: 10px !important;
+            font-size: 0.85rem !important;
+          }
+          
+          /* 履歴タブヘッダー */
+          .history-tab-header {
+            flex-direction: column !important;
+            gap: 12px !important;
+            align-items: stretch !important;
+          }
+          
+          .history-tab-header h2 {
+            margin-bottom: 0 !important;
+          }
+          
+          .history-tab-header button {
+            width: 100% !important;
+          }
+        }
+        
+        /* 小さいスマホ用 */
+        @media (max-width: 480px) {
+          .history-header h1 {
+            font-size: 1.2rem !important;
+          }
+          
+          .history-content {
+            padding: 10px !important;
+          }
+          
+          .map-container {
+            height: 250px !important;
+          }
+          
+          .modal-content {
             padding: 12px !important;
           }
           
-          .history-stat-value {
-            font-size: 1.6rem !important;
+          .rating-btn {
+            padding: 5px 8px !important;
+            font-size: 0.8rem !important;
           }
           
-          .history-list-item {
-            padding: 12px !important;
+          .genre-breakdown {
+            grid-template-columns: repeat(3, 1fr) !important;
+            gap: 4px !important;
+          }
+          
+          .genre-badge {
+            padding: 6px 2px !important;
+          }
+          
+          .genre-badge .genre-count {
+            font-size: 0.85rem !important;
+          }
+          
+          .genre-badge .genre-label {
+            font-size: 0.55rem !important;
+          }
+          
+          .history-tab-btn {
+            padding: 8px 10px !important;
+            font-size: 0.8rem !important;
+            min-width: 80px !important;
           }
         }
         
         /* タッチデバイス用 */
         @media (hover: none) {
-          .history-tab-btn:hover,
-          .history-subtab-btn:hover,
-          .history-list-item:hover {
+          .history-item:hover,
+          .genre-badge:hover,
+          .modal-btn:hover {
             transform: none !important;
           }
         }

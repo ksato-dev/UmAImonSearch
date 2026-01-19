@@ -32,6 +32,8 @@ declare namespace L {
     setView: (center: [number, number], zoom: number) => Map
     fitBounds: (bounds: LatLngBounds, options?: Record<string, unknown>) => Map
     remove: () => void
+    on: (event: string, handler: () => void) => Map
+    closePopup: () => Map
   }
   interface TileLayer {
     addTo: (map: Map) => TileLayer
@@ -53,6 +55,14 @@ const leafletStyles = `
     width: 100%;
     height: 100%;
     border-radius: 12px;
+  }
+  .leaflet-control-attribution {
+    font-size: 9px !important;
+    background: rgba(255,255,255,0.6) !important;
+    padding: 2px 5px !important;
+  }
+  .leaflet-control-attribution a {
+    color: #666 !important;
   }
   .custom-marker {
     background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
@@ -91,6 +101,15 @@ const leafletStyles = `
     font-weight: bold;
     box-shadow: 0 1px 4px rgba(0,0,0,0.2);
     white-space: nowrap;
+  }
+  @media (max-width: 768px) {
+    .leaflet-control-attribution {
+      font-size: 8px !important;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 `
 
@@ -235,13 +254,14 @@ interface GooglePlace {
     latitude: number
     longitude: number
   }
-  rating: number
-  userRatingCount: number
-  primaryType: string
-  primaryTypeDisplayName: {
+  rating?: number
+  userRatingCount?: number
+  priceLevel?: string
+  primaryType?: string
+  primaryTypeDisplayName?: {
     text: string
   }
-  types: string[]
+  types?: string[]
   photos?: Array<{
     name: string
     widthPx?: number
@@ -250,11 +270,12 @@ interface GooglePlace {
   }>
   currentOpeningHours?: {
     openNow: boolean
-    weekdayDescriptions: string[]
+    weekdayDescriptions?: string[]
   }
   internationalPhoneNumber?: string
+  nationalPhoneNumber?: string
   websiteUri?: string
-  googleMapsUri: string
+  googleMapsUri?: string
 }
 
 interface YouTubeVideo {
@@ -286,6 +307,7 @@ interface PhotoModalState {
   photos: string[]
   currentIndex: number
   placeName: string
+  placeId: string  // どのカードの写真か追跡するため
 }
 
 export default function GourmetSearch() {
@@ -322,6 +344,7 @@ export default function GourmetSearch() {
   const [loadingStepIndex, setLoadingStepIndex] = useState(0)
   const [recommendedPlaces, setRecommendedPlaces] = useState<RecommendedPlace[]>([])
   const [recommendationAnalysis, setRecommendationAnalysis] = useState<string>('')
+  const [aiSearchQuery, setAiSearchQuery] = useState<string>('') // AIが生成した検索クエリ
   const [lastMoodPath, setLastMoodPath] = useState<string[]>([])  // 前回の検索気分
   const [lastFreewords, setLastFreewords] = useState<string[]>([])  // 前回のフリーワード
   const [showMap, setShowMap] = useState(true)
@@ -349,11 +372,22 @@ export default function GourmetSearch() {
   interface UserPreference {
     preferenceSummary?: string
     favoriteCuisines?: string[]
-    favoriteMoods?: string[]
+    tasteScores?: {
+      spicy: number
+      sweet: number
+      salty: number
+      rich: number
+      light: number
+    }
+    insights?: string[]
+    recommendations?: string[]
     analysisCount: number
   }
   const [userPreference, setUserPreference] = useState<UserPreference | null>(null)
   const [preferenceLoading, setPreferenceLoading] = useState(false)
+
+  // 保存済み店舗ID
+  const [savedPlaceIds, setSavedPlaceIds] = useState<Set<string>>(new Set())
 
   // 動画モーダル
   const [videoModal, setVideoModal] = useState<VideoModalState>({
@@ -399,39 +433,150 @@ export default function GourmetSearch() {
     isOpen: false,
     photos: [],
     currentIndex: 0,
-    placeName: ''
+    placeName: '',
+    placeId: ''
   })
 
+  // 各カードの選択された写真インデックスを保持
+  const [selectedPhotoIndices, setSelectedPhotoIndices] = useState<Map<string, number>>(new Map())
+
   // 写真モーダルを開く
-  const openPhotoModal = (photos: string[], placeName: string, initialIndex: number = 0) => {
+  const openPhotoModal = (photos: string[], placeName: string, initialIndex: number = 0, placeId: string = '') => {
     setPhotoModal({
       isOpen: true,
       photos,
       currentIndex: initialIndex,
-      placeName
+      placeName,
+      placeId
     })
   }
 
-  // 写真モーダルを閉じる
+  // 写真モーダルを閉じる（選択されたインデックスを保存）
   const closePhotoModal = () => {
+    if (photoModal.placeId) {
+      setSelectedPhotoIndices(prev => {
+        const newMap = new Map(prev)
+        newMap.set(photoModal.placeId, photoModal.currentIndex)
+        return newMap
+      })
+    }
     setPhotoModal(prev => ({ ...prev, isOpen: false }))
   }
 
   // 前の写真へ
-  const prevPhoto = () => {
+  const prevPhoto = useCallback(() => {
     setPhotoModal(prev => ({
       ...prev,
       currentIndex: prev.currentIndex > 0 ? prev.currentIndex - 1 : prev.photos.length - 1
     }))
-  }
+  }, [])
 
   // 次の写真へ
-  const nextPhoto = () => {
+  const nextPhoto = useCallback(() => {
     setPhotoModal(prev => ({
       ...prev,
       currentIndex: prev.currentIndex < prev.photos.length - 1 ? prev.currentIndex + 1 : 0
     }))
-  }
+  }, [])
+
+  // 写真モーダルのスワイプ用
+  const photoModalTouchStartX = useRef<number | null>(null)
+  const photoModalTouchEndX = useRef<number | null>(null)
+  const minSwipeDistance = 50
+
+  const handlePhotoModalTouchStart = useCallback((e: React.TouchEvent) => {
+    photoModalTouchStartX.current = e.touches[0].clientX
+    photoModalTouchEndX.current = null
+  }, [])
+
+  const handlePhotoModalTouchMove = useCallback((e: React.TouchEvent) => {
+    photoModalTouchEndX.current = e.touches[0].clientX
+  }, [])
+
+  const handlePhotoModalTouchEnd = useCallback(() => {
+    if (photoModalTouchStartX.current === null || photoModalTouchEndX.current === null) return
+    
+    const distance = photoModalTouchStartX.current - photoModalTouchEndX.current
+    const isLeftSwipe = distance > minSwipeDistance
+    const isRightSwipe = distance < -minSwipeDistance
+    
+    if (isLeftSwipe) {
+      nextPhoto()
+    } else if (isRightSwipe) {
+      prevPhoto()
+    }
+    
+    photoModalTouchStartX.current = null
+    photoModalTouchEndX.current = null
+  }, [nextPhoto, prevPhoto])
+
+  // 保存済み店舗IDを取得
+  const fetchSavedPlaceIds = useCallback(async () => {
+    try {
+      const response = await apiFetch('/api/saved-places/ids')
+      const data = await response.json()
+      if (data.placeIds) {
+        setSavedPlaceIds(new Set(data.placeIds))
+      }
+    } catch (error) {
+      console.error('保存済み店舗の取得エラー:', error)
+    }
+  }, [])
+
+  // 店舗を保存/解除
+  const handleSavePlace = useCallback(async (place: GooglePlace, shouldSave: boolean, selectedPhotoUrl?: string) => {
+    const apiUrl = getApiUrl()
+    
+    if (shouldSave) {
+      // 保存（選択された写真があればそれを、なければ最初の写真を使用）
+      const photoUrl = selectedPhotoUrl || place.photos?.[0]?.url || ''
+      const response = await fetch(`${apiUrl}/api/saved-places/save`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true'
+        },
+        body: JSON.stringify({
+          placeId: place.id,
+          placeName: place.displayName.text,
+          placeAddress: place.formattedAddress,
+          placeRating: place.rating,
+          placeReviewCount: place.userRatingCount,
+          placeType: place.types?.[0],
+          placeLat: place.location.latitude,
+          placeLng: place.location.longitude,
+          placePhone: place.internationalPhoneNumber,
+          placeWebsite: place.websiteUri,
+          placeGoogleMapsUri: place.googleMapsUri,
+          photoUrl
+        })
+      })
+      
+      if (!response.ok) {
+        throw new Error('保存に失敗しました')
+      }
+      
+      setSavedPlaceIds(prev => new Set([...prev, place.id]))
+    } else {
+      // 解除
+      const response = await fetch(`${apiUrl}/api/saved-places/delete?placeId=${encodeURIComponent(place.id)}`, {
+        method: 'DELETE',
+        headers: {
+          'ngrok-skip-browser-warning': 'true'
+        }
+      })
+      
+      if (!response.ok) {
+        throw new Error('削除に失敗しました')
+      }
+      
+      setSavedPlaceIds(prev => {
+        const next = new Set(prev)
+        next.delete(place.id)
+        return next
+      })
+    }
+  }, [])
 
   // 擬似乱数生成器
   const seededRandom = useCallback((seed: number) => {
@@ -619,7 +764,9 @@ export default function GourmetSearch() {
       const response = await apiFetch(`${getApiUrl()}/api/preference`)
       if (!response.ok) return
       const data = await response.json()
+      console.log('🧠 嗜好データAPIレスポンス:', data)
       if (data.analyzed && data.preference) {
+        console.log('🧠 設定するuserPreference:', data.preference)
         setUserPreference(data.preference)
       }
     } catch (err) {
@@ -634,31 +781,140 @@ export default function GourmetSearch() {
     fetchPreference()
   }, [fetchPreference])
 
-  // 自分の好みから検索を実行
-  const handlePreferenceSearch = useCallback(() => {
-    if (!userPreference) return
+  // 保存済み店舗IDを初期ロード
+  useEffect(() => {
+    fetchSavedPlaceIds()
+  }, [fetchSavedPlaceIds])
+
+  // 自分の好みから検索を実行（直接検索）
+  const handlePreferenceSearch = async () => {
+    console.log('🧠 handlePreferenceSearch開始')
+    console.log('userPreference:', userPreference)
     
-    // 好みのムードと料理ジャンルを検索条件に設定
+    if (!userPreference) {
+      console.log('userPreferenceがnull')
+      return
+    }
+    
+    // 場所のチェック
+    console.log('searchMode:', searchMode, 'lat:', lat, 'lng:', lng, 'address:', address)
+    if (searchMode === 'current' && (!lat || !lng)) {
+      setError('現在地を取得してください')
+      return
+    }
+    if (searchMode === 'address' && !address) {
+      setError('住所を入力してください')
+      return
+    }
+    
+    // 好みの料理ジャンルを検索条件に設定（AIがinsights/recommendationsを使ってクエリ生成）
     const moodPath: string[] = []
     
-    // 好みの気分があれば最初の2つを使用
-    if (userPreference.favoriteMoods && userPreference.favoriteMoods.length > 0) {
-      moodPath.push(...userPreference.favoriteMoods.slice(0, 2))
-    }
-    
-    // 好みの料理ジャンルがあれば追加
+    // 好みの料理ジャンルがあれば使用（AIへのヒントとして）
     if (userPreference.favoriteCuisines && userPreference.favoriteCuisines.length > 0) {
-      moodPath.push(userPreference.favoriteCuisines[0])
+      moodPath.push(...userPreference.favoriteCuisines.slice(0, 3))
     }
     
-    if (moodPath.length === 0) {
-      moodPath.push('おすすめ')
-    }
+    // moodPathが空でもOK - AIがinsightsとrecommendationsからクエリを生成する
+    console.log('🧠 好みから検索:')
+    console.log('  - moodPath:', moodPath)
+    console.log('  - insights:', userPreference.insights)
+    console.log('  - recommendations:', userPreference.recommendations)
+    console.log('  → バックエンドのAIがこれらを総合してクエリを生成します')
     
+    // 検索条件を設定
     setSelectedPath(moodPath)
     setAddedFreewords([])
-    handleMoodSearchStart()
-  }, [userPreference])
+    setError(null)
+    
+    // 直接検索を実行
+    setLoading(true)
+    setShowMoodSearch(false)
+    setRecommendedPlaces([])
+    setRecommendationAnalysis('')
+    setAiSearchQuery('')
+    setLoadingProgress(0)
+    setLoadingStep('好みのプロファイルで検索中')
+    setLoadingStepIndex(1)
+
+    const progressSteps = [
+      { progress: 10, step: '好みの条件を設定' },
+      { progress: 25, step: '周辺の店舗を検索' },
+      { progress: 45, step: 'AIが店舗を分析' },
+      { progress: 65, step: 'おすすめ店舗を選定' },
+      { progress: 85, step: '動画・画像を取得' },
+    ]
+    let stepIndex = 0
+    const progressInterval = setInterval(() => {
+      if (stepIndex < progressSteps.length) {
+        setLoadingProgress(progressSteps[stepIndex].progress)
+        setLoadingStep(progressSteps[stepIndex].step)
+        setLoadingStepIndex(stepIndex + 1)
+        stepIndex++
+      }
+    }, 1200)
+
+    try {
+      const requestBody = {
+        moodPath,
+        lat: lat ? parseFloat(lat) : 0,
+        lng: lng ? parseFloat(lng) : 0,
+        address: address || '',
+        count: searchSettings.searchCount,
+        confidenceThreshold: searchSettings.confidenceThreshold,
+        enableVideoSearch: searchSettings.enableVideoSearch,
+        insights: userPreference.insights || [],
+        recommendations: userPreference.recommendations || []
+      }
+
+      console.log('🧠 好みから検索API呼び出し:', requestBody)
+
+      const response = await apiFetch(`${getApiUrl()}/api/gourmet/search-by-mood-path`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(requestBody)
+      })
+
+      clearInterval(progressInterval)
+      setLoadingProgress(95)
+      setLoadingStep('結果を整理中...')
+
+      const data = await response.json()
+      console.log('🧠 好みから検索APIレスポンス:', data)
+
+      if (!response.ok) {
+        throw new Error(data.error || '検索に失敗しました')
+      }
+
+      setLoadingProgress(100)
+      setLoadingStep('完了！')
+
+      // バックエンドは recommendedPlaces を返す
+      if (data.recommendedPlaces && data.recommendedPlaces.length > 0) {
+        console.log('🧠 検索結果:', data.recommendedPlaces.length, '件')
+        console.log('🧠 AIが生成したクエリ:', data.searchQuery)
+        setRecommendedPlaces(data.recommendedPlaces)
+        if (data.analysis) {
+          setRecommendationAnalysis(data.analysis)
+        }
+        if (data.searchQuery) {
+          setAiSearchQuery(data.searchQuery)
+        }
+        setShowMap(true)
+      } else {
+        console.log('🧠 検索結果が空です:', data)
+        setError(data.analysis || '条件に合う店舗が見つかりませんでした')
+      }
+    } catch (err) {
+      clearInterval(progressInterval)
+      console.error('検索エラー:', err)
+      setError(err instanceof Error ? err.message : '検索に失敗しました')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   // パネル物理状態の初期化
   useEffect(() => {
@@ -808,17 +1064,22 @@ export default function GourmetSearch() {
               iconAnchor: [17, 17]
             })
 
+            // サムネイル画像URLを取得
+            const photoUrl = place.photos?.[0]?.url || ''
+            
+            // タッチデバイス判定
+            const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0
+            
             let closeTimeout: ReturnType<typeof setTimeout> | null = null
             let isMouseOverMarker = false
             let isMouseOverBtnArea = false
             
             const scheduleClose = (delay: number) => {
-              // 既存のタイムアウトをクリア
+              if (isTouchDevice) return // タッチデバイスでは自動で閉じない
               if (closeTimeout) {
                 clearTimeout(closeTimeout)
               }
               closeTimeout = setTimeout(() => {
-                // マーカーにもボタン付近にもいなければ閉じる
                 if (!isMouseOverMarker && !isMouseOverBtnArea) {
                   marker.closePopup()
                 }
@@ -835,7 +1096,14 @@ export default function GourmetSearch() {
             const marker = L.marker(latlng, { icon: markerIcon })
               .addTo(map)
               .bindPopup(`
-                <div class="marker-popup" data-index="${index}" style="min-width: 180px;">
+                <div class="marker-popup" data-index="${index}" style="min-width: 200px;">
+                  ${photoUrl ? `
+                    <div style="margin: -10px -10px 10px -10px; border-radius: 8px 8px 0 0; overflow: hidden;">
+                      <img src="${photoUrl}" alt="${place.displayName.text}" 
+                           style="width: 100%; height: 100px; object-fit: cover; display: block;"
+                           onerror="this.parentElement.style.display='none'" />
+                    </div>
+                  ` : ''}
                   <b style="font-size: 14px; color: #1f2937;">${index + 1}. ${place.displayName.text}</b><br/>
                   <span style="font-size: 11px; color: #6b7280; line-height: 1.4; display: block; margin: 4px 0;">${place.formattedAddress}</span>
                   ${place.rating ? `<span style="font-size: 12px;">⭐ ${place.rating}</span>` : ''}
@@ -848,51 +1116,56 @@ export default function GourmetSearch() {
                     </button>` : ''}
                   </div>
                 </div>
-              `, { closeButton: true, autoClose: false, closeOnClick: false })
+              `, { closeButton: true, autoClose: !isTouchDevice, closeOnClick: false })
             
-            // マウスオーバーで吹き出し表示
-            marker.on('mouseover', () => {
-              isMouseOverMarker = true
-              cancelClose()
-              marker.openPopup()
-            })
-            
-            // マウスアウトで遅延後に閉じる（ボタンへ移動する猶予）
-            marker.on('mouseout', () => {
-              isMouseOverMarker = false
-              scheduleClose(250)
-            })
-            
-            // 吹き出しが開いた時にボタン付近のホバー検知を追加
-            marker.on('popupopen', () => {
-              setTimeout(() => {
-                const btnArea = document.querySelector(`.popup-btn-area[data-btn-index="${index}"]`) as HTMLElement | null
-                
-                if (btnArea && !btnArea.dataset.hoverAttached) {
-                  btnArea.dataset.hoverAttached = 'true'
+            // PCのみ: マウスオーバーで吹き出し表示
+            if (!isTouchDevice) {
+              marker.on('mouseover', () => {
+                isMouseOverMarker = true
+                cancelClose()
+                marker.openPopup()
+              })
+              
+              marker.on('mouseout', () => {
+                isMouseOverMarker = false
+                scheduleClose(250)
+              })
+              
+              marker.on('popupopen', () => {
+                setTimeout(() => {
+                  const btnArea = document.querySelector(`.popup-btn-area[data-btn-index="${index}"]`) as HTMLElement | null
                   
-                  // ボタン付近にマウスが入ったら維持
-                  btnArea.addEventListener('mouseenter', () => {
-                    isMouseOverBtnArea = true
-                    cancelClose()
-                  })
-                  
-                  // ボタン付近からマウスが離れたら閉じる
-                  btnArea.addEventListener('mouseleave', () => {
-                    isMouseOverBtnArea = false
-                    scheduleClose(100)
-                  })
-                }
-              }, 10)
-            })
-            
-            // 吹き出しが閉じた時にフラグをリセット
-            marker.on('popupclose', () => {
-              isMouseOverBtnArea = false
-              cancelClose()
-            })
+                  if (btnArea && !btnArea.dataset.hoverAttached) {
+                    btnArea.dataset.hoverAttached = 'true'
+                    
+                    btnArea.addEventListener('mouseenter', () => {
+                      isMouseOverBtnArea = true
+                      cancelClose()
+                    })
+                    
+                    btnArea.addEventListener('mouseleave', () => {
+                      isMouseOverBtnArea = false
+                      scheduleClose(100)
+                    })
+                  }
+                }, 10)
+              })
+              
+              marker.on('popupclose', () => {
+                isMouseOverBtnArea = false
+                cancelClose()
+              })
+            }
+            // スマホ: クリック（タップ）でトグル（Leafletのデフォルト動作）
           }
         })
+
+        // スマホ: マップの空白部分をタップしたらポップアップを閉じる
+        if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+          map.on('click', () => {
+            map.closePopup()
+          })
+        }
 
         // 全マーカーが見えるように調整
         if (bounds.length > 0) {
@@ -1023,7 +1296,10 @@ export default function GourmetSearch() {
     setMoodTreeError(null)
     
     try {
-      const response = await apiFetch(`${getApiUrl()}/api/gourmet/mood-tree`)
+      const apiUrl = getApiUrl()
+      const fullUrl = `${apiUrl}/api/gourmet/mood-tree`
+      console.log('🌳 ワードツリー取得開始:', { apiUrl, fullUrl })
+      const response = await apiFetch(fullUrl)
       if (!response.ok) {
         throw new Error('ワードツリーの取得に失敗しました')
       }
@@ -1142,6 +1418,7 @@ export default function GourmetSearch() {
     setShowMoodSearch(false)
     setRecommendedPlaces([])
     setRecommendationAnalysis('')
+    setAiSearchQuery('')
     setLoadingProgress(0)
     setLoadingStep('検索条件を送信')
     setLoadingStepIndex(1)
@@ -1212,6 +1489,9 @@ export default function GourmetSearch() {
         setRecommendedPlaces(data.recommendedPlaces)
         if (data.analysis) {
           setRecommendationAnalysis(data.analysis)
+        }
+        if (data.searchQuery) {
+          setAiSearchQuery(data.searchQuery)
         }
       } else {
         // AIがおすすめを選定できなかった場合
@@ -1308,7 +1588,7 @@ export default function GourmetSearch() {
 
   return (
     <>
-      <style>{spinnerStyle}</style>
+      <style dangerouslySetInnerHTML={{ __html: spinnerStyle }} />
       <div className="container">
         <header className="header">
           <h1>🍽️ うまいもんサーチ</h1>
@@ -1400,14 +1680,43 @@ export default function GourmetSearch() {
             <div style={{ marginBottom: '24px' }}>
               <div className="form-group">
                 <label htmlFor="address">📍 住所</label>
-                <input
-                  type="text"
-                  id="address"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="例: さいたま市中央区本町西"
-                  style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #d1d5db' }}
-                />
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    id="address"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="例: さいたま市中央区本町西"
+                    style={{ width: '100%', padding: '8px', paddingRight: '36px', borderRadius: '4px', border: '1px solid #d1d5db' }}
+                  />
+                  {address && (
+                    <button
+                      type="button"
+                      onClick={() => setAddress('')}
+                      style={{
+                        position: 'absolute',
+                        right: '8px',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: '#9ca3af',
+                        color: 'white',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '14px',
+                        fontWeight: 'bold',
+                        lineHeight: 1,
+                        padding: 0
+                      }}
+                      title="クリア"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1481,7 +1790,7 @@ export default function GourmetSearch() {
                   opacity: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 0.6 : 1
                 }}
               >
-                🧠 自分の好みから探す
+                😋 自分の好みから探す
               </button>
             )}
           </div>
@@ -1496,6 +1805,46 @@ export default function GourmetSearch() {
               💡 {userPreference.analysisCount}件の履歴を元に分析された、あなたの好みで検索できます
             </p>
           )}
+          
+          {/* 詳細設定表示エリア */}
+          <div style={{ 
+            marginTop: '16px', 
+            display: 'flex', 
+            justifyContent: 'center', 
+            alignItems: 'center',
+            gap: '16px',
+            flexWrap: 'wrap'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                🎯 {searchSettings.searchCount}件
+              </span>
+              <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                📊 自信度{searchSettings.confidenceThreshold}%以上
+              </span>
+              <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                🎬 {searchSettings.enableVideoSearch ? 'ON' : 'OFF'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid #d1d5db',
+                background: 'white',
+                color: '#6b7280',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+            >
+              ⚙️ 詳細設定
+            </button>
+          </div>
         </div>
         )}
 
@@ -2548,6 +2897,33 @@ export default function GourmetSearch() {
                   ✏️ 追加フリーワード: {addedFreewords.join('、')}
                 </div>
               )}
+              {aiSearchQuery && (
+                <div style={{
+                  marginTop: '12px',
+                  padding: '12px 16px',
+                  background: 'linear-gradient(135deg, #fdf4ff 0%, #f3e8ff 100%)',
+                  borderRadius: '8px',
+                  border: '1px solid #d8b4fe',
+                  fontSize: '0.9rem',
+                  color: '#7c3aed',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <span style={{ fontSize: '1.1rem' }}>🤖</span>
+                  <span>
+                    <strong>AIが生成した検索クエリ:</strong>{' '}
+                    <span style={{ 
+                      background: 'white', 
+                      padding: '2px 8px', 
+                      borderRadius: '4px',
+                      fontWeight: 'bold'
+                    }}>
+                      {aiSearchQuery}
+                    </span>
+                  </span>
+                </div>
+              )}
               {recommendationAnalysis && (
                 <div style={{
                   marginTop: '16px',
@@ -2650,7 +3026,7 @@ export default function GourmetSearch() {
               
               {showMap && (
                 <>
-                  <style>{leafletStyles}</style>
+                  <style dangerouslySetInnerHTML={{ __html: leafletStyles }} />
                   <div 
                     ref={mapContainerRef}
                     style={{
@@ -2800,6 +3176,9 @@ export default function GourmetSearch() {
                     onVideoClick={openVideoModal}
                     onPhotoClick={openPhotoModal}
                     onFocusMap={focusMapOnPlace}
+                    isSaved={savedPlaceIds.has(item.place.id)}
+                    onSave={handleSavePlace}
+                    selectedPhotoIndex={selectedPhotoIndices.get(item.place.id)}
                   />
                 </div>
               )})}
@@ -3104,15 +3483,21 @@ export default function GourmetSearch() {
             📷 {photoModal.placeName}
           </div>
 
-          {/* 写真表示エリア */}
-          <div style={{
-            width: '100%',
-            maxWidth: '1000px',
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
+          {/* 写真表示エリア（スワイプ対応） */}
+          <div 
+            style={{
+              width: '100%',
+              maxWidth: '1000px',
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              touchAction: 'pan-y pinch-zoom'
+            }}
+            onTouchStart={handlePhotoModalTouchStart}
+            onTouchMove={handlePhotoModalTouchMove}
+            onTouchEnd={handlePhotoModalTouchEnd}
+          >
             <img
               src={photoModal.photos[photoModal.currentIndex]}
               alt={`${photoModal.placeName} - 写真 ${photoModal.currentIndex + 1}`}
@@ -3120,17 +3505,21 @@ export default function GourmetSearch() {
                 maxWidth: '100%',
                 maxHeight: '70vh',
                 objectFit: 'contain',
-                borderRadius: '12px'
-              }}
+                borderRadius: '12px',
+                userSelect: 'none',
+                WebkitUserDrag: 'none'
+              } as React.CSSProperties}
+              draggable={false}
             />
 
-            {/* ナビゲーションボタン（複数写真の場合） */}
+            {/* ナビゲーションボタン（複数写真の場合、PC用） */}
             {photoModal.photos.length > 1 && (
               <>
                 {/* 前へボタン */}
                 <button
                   type="button"
                   onClick={prevPhoto}
+                  className="photo-modal-nav-btn photo-modal-nav-prev"
                   style={{
                     position: 'absolute',
                     left: '-60px',
@@ -3157,6 +3546,7 @@ export default function GourmetSearch() {
                 <button
                   type="button"
                   onClick={nextPhoto}
+                  className="photo-modal-nav-btn photo-modal-nav-next"
                   style={{
                     position: 'absolute',
                     right: '-60px',
@@ -3179,6 +3569,21 @@ export default function GourmetSearch() {
                   ▶
                 </button>
               </>
+            )}
+            
+            {/* スワイプヒント（スマホ用） */}
+            {photoModal.photos.length > 1 && (
+              <div className="photo-modal-swipe-hint" style={{
+                position: 'absolute',
+                bottom: '-30px',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                color: 'rgba(255,255,255,0.6)',
+                fontSize: '0.75rem',
+                display: 'none'
+              }}>
+                ← スワイプで切替 →
+              </div>
             )}
           </div>
 
@@ -3246,6 +3651,17 @@ export default function GourmetSearch() {
       <style jsx global>{`
         /* gourmet ページ用のモバイル対応 */
         
+        /* 写真モーダルのスマホ対応 */
+        @media (max-width: 768px) {
+          .photo-modal-nav-btn {
+            display: none !important;
+          }
+          
+          .photo-modal-swipe-hint {
+            display: block !important;
+          }
+        }
+        
         /* タブレット用 */
         @media (max-width: 1024px) {
           .gourmet-container {
@@ -3258,6 +3674,16 @@ export default function GourmetSearch() {
           
           .gourmet-map-container {
             height: 300px !important;
+          }
+          
+          .photo-modal-nav-btn {
+            left: 10px !important;
+            right: auto !important;
+          }
+          
+          .photo-modal-nav-next {
+            left: auto !important;
+            right: 10px !important;
           }
         }
         

@@ -32,9 +32,9 @@ services:
       - DATABASE_URL=postgres://umamonearch:umamonearch_pass@postgres:5432/umamonearch?sslmode=disable
     env_file:
       - ./backend/.env
-    volumes:
-      - ./backend:/app
-      - /app/vendor
+    # volumes:
+    #   - ./backend:/app
+    #   - /app/vendor
     depends_on:
       postgres:
         condition: service_healthy

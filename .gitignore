@@ -71,6 +71,7 @@ coverage.out
 venv/
 .venv/
 env/
+env
 .env/
 __pycache__/
 *.py[cod]
@@ -120,6 +121,23 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+
+# =================================
+# Terraform
+# =================================
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+terraform/terraform.tfvars
+terraform/keys/
+
+# =================================
+# AWS Scripts
+# =================================
+scripts/aws/env
+scripts/aws/keys/
+scripts/aws/instance-info.txt
 
 # =================================
 # その他

@@ -16,6 +16,10 @@ interface GooglePlace {
   rating?: number
   userRatingCount?: number
   priceLevel?: string
+  primaryType?: string
+  primaryTypeDisplayName?: {
+    text: string
+  }
   types?: string[]
   photos?: Array<{
     name: string
@@ -48,12 +52,61 @@ interface GooglePlaceCardProps {
   centerLng?: number
   videos?: YouTubeVideo[]
   onVideoClick?: (videos: YouTubeVideo[], placeName: string) => void
-  onPhotoClick?: (photos: string[], placeName: string, initialIndex: number) => void
+  onPhotoClick?: (photos: string[], placeName: string, initialIndex: number, placeId: string) => void
   onFocusMap?: (lat: number, lng: number) => void
+  isSaved?: boolean
+  onSave?: (place: GooglePlace, isSaved: boolean, selectedPhotoUrl?: string) => void
+  selectedPhotoIndex?: number  // 親コンポーネントから選択された写真インデックス
 }
 
-export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, videos, onVideoClick, onPhotoClick, onFocusMap }: GooglePlaceCardProps) {
-  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0)
+export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, videos, onVideoClick, onPhotoClick, onFocusMap, isSaved = false, onSave, selectedPhotoIndex }: GooglePlaceCardProps) {
+  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(selectedPhotoIndex ?? 0)
+  const [localSaved, setLocalSaved] = useState(isSaved)
+  const [isSaving, setIsSaving] = useState(false)
+
+  // isSaved propが変更されたら同期
+  useEffect(() => {
+    setLocalSaved(isSaved)
+  }, [isSaved])
+
+  // selectedPhotoIndex propが変更されたら同期
+  useEffect(() => {
+    if (selectedPhotoIndex !== undefined) {
+      setCurrentPhotoIndex(selectedPhotoIndex)
+    }
+  }, [selectedPhotoIndex])
+
+  // 全ての写真URLを取得（バックエンドで生成されたURLを優先）
+  const photoUrls = place.photos?.map(photo => {
+    // バックエンドで生成されたURLがあればそれを使用
+    if (photo.url) return photo.url
+    // フォールバック: apiKeyがあれば自分で生成
+    if (apiKey) return `https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=800&key=${apiKey}`
+    return ''
+  }).filter(url => url !== '') || []
+
+  // 保存/解除ボタンのハンドラー
+  const handleSaveClick = async () => {
+    if (!onSave || isSaving) return
+    
+    setIsSaving(true)
+    const newSavedState = !localSaved
+    // 現在表示中の写真URLを取得
+    const selectedPhotoUrl = photoUrls[currentPhotoIndex] || photoUrls[0] || undefined
+    
+    // 楽観的UI更新
+    setLocalSaved(newSavedState)
+    
+    try {
+      await onSave(place, newSavedState, selectedPhotoUrl)
+    } catch (error) {
+      // エラー時は状態を戻す
+      setLocalSaved(!newSavedState)
+      console.error('保存エラー:', error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
   
   // スワイプ用の状態
   const touchStartX = useRef<number | null>(null)
@@ -74,15 +127,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
         return { symbol: '', label: '' }
     }
   }
-
-  // 全ての写真URLを取得（バックエンドで生成されたURLを優先）
-  const photoUrls = place.photos?.map(photo => {
-    // バックエンドで生成されたURLがあればそれを使用
-    if (photo.url) return photo.url
-    // フォールバック: apiKeyがあれば自分で生成
-    if (apiKey) return `https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=800&key=${apiKey}`
-    return ''
-  }).filter(url => url !== '') || []
 
   // 距離を計算（Haversine formula）
   const calculateDistance = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
@@ -272,7 +316,7 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
             >
               <button
                 type="button"
-                onClick={() => onPhotoClick?.(photoUrls, place.displayName.text, currentPhotoIndex)}
+                onClick={() => onPhotoClick?.(photoUrls, place.displayName.text, currentPhotoIndex, place.id)}
                 className="media-thumbnail-btn"
               >
                 <img
@@ -280,11 +324,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
                   alt=""
                   className="media-thumbnail-img"
                 />
-                <div className="media-play-overlay photo">
-                  <div className="media-play-icon photo">
-                    <span>🔍</span>
-                  </div>
-                </div>
                 <div className="media-count-badge">
                   📷 {currentPhotoIndex + 1} / {photoUrls.length}
                 </div>
@@ -414,6 +453,16 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
         )}
 
         <div className="shop-actions">
+          {onSave && (
+            <button
+              type="button"
+              onClick={handleSaveClick}
+              disabled={isSaving}
+              className={`shop-link save-btn ${localSaved ? 'saved' : ''}`}
+            >
+              {isSaving ? '...' : localSaved ? '💖 保存済み' : '🤍 保存する'}
+            </button>
+          )}
           {onFocusMap && (
             <button
               type="button"
@@ -547,10 +596,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           transition: background 0.2s;
         }
 
-        .media-play-overlay.photo {
-          background: rgba(0,0,0,0.2);
-        }
-
         .media-play-icon {
           width: 56px;
           height: 56px;
@@ -567,16 +612,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           color: white;
           font-size: 22px;
           margin-left: 4px;
-        }
-
-        .media-play-icon.photo {
-          background: rgba(255,255,255,0.9);
-          width: 50px;
-          height: 50px;
-        }
-
-        .media-play-icon.photo span {
-          font-size: 24px;
         }
 
         .media-count-badge {
@@ -685,15 +720,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
 
           .media-play-icon.video span {
             font-size: 18px;
-          }
-
-          .media-play-icon.photo {
-            width: 42px;
-            height: 42px;
-          }
-
-          .media-play-icon.photo span {
-            font-size: 20px;
           }
 
           .media-count-badge {
@@ -892,6 +918,35 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
 
         .website-btn {
           background: #34a853;
+        }
+
+        .save-btn {
+          background: #f3f4f6;
+          color: #374151;
+          border: 2px solid #e5e7eb;
+          transition: all 0.2s;
+        }
+
+        .save-btn:hover:not(:disabled) {
+          background: #fef2f2;
+          border-color: #fca5a5;
+          color: #dc2626;
+        }
+
+        .save-btn.saved {
+          background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%);
+          border-color: #f87171;
+          color: #dc2626;
+        }
+
+        .save-btn.saved:hover:not(:disabled) {
+          background: #fef2f2;
+          border-color: #fca5a5;
+        }
+
+        .save-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
         }
 
         /* タッチデバイス用 */
