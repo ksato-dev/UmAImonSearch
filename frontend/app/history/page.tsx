@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { useRouter } from 'next/navigation'
 import '../globals.css'
 import { getApiUrl, apiFetch } from '../lib/config'
 
@@ -73,6 +74,28 @@ interface TasteScores {
   volume: number
 }
 
+// 検索履歴の型
+interface SearchHistory {
+  id: string
+  moodPath: string[]
+  freewords: string[]
+  aiSearchQuery: string
+  searchAddress: string
+  searchLat?: number
+  searchLng?: number
+  resultCount: number
+  createdAt: string
+}
+
+// カスタムジャンルの型
+interface CustomGenre {
+  id: string
+  name: string
+  emoji: string
+  color: string
+  sortOrder: number
+}
+
 // Leaflet型宣言
 declare const L: {
   map: (element: HTMLElement, options?: Record<string, unknown>) => L.Map
@@ -86,6 +109,13 @@ declare namespace L {
     setView: (center: [number, number], zoom: number) => Map
     fitBounds: (bounds: LatLngBounds, options?: Record<string, unknown>) => Map
     remove: () => void
+    getCenter: () => LatLng
+    getZoom: () => number
+    invalidateSize: () => Map
+  }
+  interface LatLng {
+    lat: number
+    lng: number
   }
   interface TileLayer {
     addTo: (map: Map) => TileLayer
@@ -95,13 +125,28 @@ declare namespace L {
     bindPopup: (content: string, options?: Record<string, unknown>) => Marker
     openPopup: () => Marker
     on: (event: string, handler: () => void) => Marker
+    setIcon: (icon: Icon) => Marker
+    remove: () => Marker
   }
   interface Icon {}
   interface LatLngBounds {}
 }
 
 export default function HistoryPage() {
-  const [activeTab, setActiveTab] = useState<'report' | 'history' | 'analysis'>('report')
+  const router = useRouter()
+  const [isAuthChecking, setIsAuthChecking] = useState(true)
+  
+  // 認証チェック - 未ログインの場合はログインページへリダイレクト
+  useEffect(() => {
+    const user = localStorage.getItem('umaimo_user')
+    if (!user) {
+      router.replace('/login')
+    } else {
+      setIsAuthChecking(false)
+    }
+  }, [router])
+  
+  const [activeTab, setActiveTab] = useState<'report' | 'history' | 'analysis' | 'search-history' | 'genres'>('report')
   
   // マップデータ
   const [mapData, setMapData] = useState<MapData | null>(null)
@@ -110,7 +155,10 @@ export default function HistoryPage() {
   const mapInstanceRef = useRef<L.Map | null>(null)
   const mapBoundsRef = useRef<L.LatLngBounds | null>(null)
   const [selectedGenreFilter, setSelectedGenreFilter] = useState<string | null>(null)
-  const markersRef = useRef<L.Marker[]>([])
+  const markersRef = useRef<{ marker: L.Marker; photoUrl: string; index: number; color: string; gradientEnd: string; genre: string; isOnMap: boolean }[]>([])
+  const [showThumbnailMarkers, setShowThumbnailMarkers] = useState(false)
+  const [thumbnailSize, setThumbnailSize] = useState<'small' | 'medium' | 'large'>('medium')
+  const [isMapExpanded, setIsMapExpanded] = useState(false)
   
   // 保存店舗
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([])
@@ -171,6 +219,21 @@ export default function HistoryPage() {
   const [cities, setCities] = useState<string[]>([])
   const [towns, setTowns] = useState<{ name: string; lat: number; lng: number }[]>([])
   const [loadingGeo, setLoadingGeo] = useState(false)
+
+  // 検索履歴
+  const [searchHistories, setSearchHistories] = useState<SearchHistory[]>([])
+  const [searchHistoryLoading, setSearchHistoryLoading] = useState(false)
+
+  // カスタムジャンル
+  const [customGenres, setCustomGenres] = useState<CustomGenre[]>([])
+  const [customGenresLoading, setCustomGenresLoading] = useState(false)
+  const [showGenreModal, setShowGenreModal] = useState(false)
+  const [editingGenre, setEditingGenre] = useState<CustomGenre | null>(null)
+  const [genreForm, setGenreForm] = useState({
+    name: '',
+    emoji: '🍽️',
+    color: '#6b7280'
+  })
 
   // 都道府県一覧を取得
   const fetchPrefectures = async () => {
@@ -326,16 +389,89 @@ export default function HistoryPage() {
     }
   }
 
+  // 検索履歴を取得
+  const fetchSearchHistory = async () => {
+    setSearchHistoryLoading(true)
+    try {
+      const response = await apiFetch('/api/search-history')
+      const data = await response.json()
+      setSearchHistories(data.histories || [])
+    } catch (error) {
+      console.error('検索履歴取得エラー:', error)
+    } finally {
+      setSearchHistoryLoading(false)
+    }
+  }
+
+  // カスタムジャンルを取得
+  const fetchCustomGenres = async () => {
+    setCustomGenresLoading(true)
+    try {
+      const response = await apiFetch('/api/custom-genres')
+      const data = await response.json()
+      setCustomGenres(data.genres || [])
+    } catch (error) {
+      console.error('カスタムジャンル取得エラー:', error)
+    } finally {
+      setCustomGenresLoading(false)
+    }
+  }
+
+  // カスタムジャンルを作成/更新
+  const saveCustomGenre = async () => {
+    try {
+      const endpoint = editingGenre 
+        ? '/api/custom-genres/update'
+        : '/api/custom-genres/create'
+      const method = editingGenre ? 'PUT' : 'POST'
+      
+      await apiFetch(endpoint, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingGenre?.id,
+          name: genreForm.name,
+          emoji: genreForm.emoji,
+          color: genreForm.color,
+          sortOrder: editingGenre?.sortOrder || customGenres.length
+        })
+      })
+      
+      setShowGenreModal(false)
+      setEditingGenre(null)
+      setGenreForm({ name: '', emoji: '🍽️', color: '#6b7280' })
+      fetchCustomGenres()
+    } catch (error) {
+      console.error('ジャンル保存エラー:', error)
+      alert('ジャンルの保存に失敗しました')
+    }
+  }
+
+  // カスタムジャンルを削除
+  const deleteCustomGenre = async (id: string) => {
+    if (!confirm('このジャンルを削除しますか？')) return
+    
+    try {
+      await apiFetch('/api/custom-genres/delete', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      })
+      fetchCustomGenres()
+    } catch (error) {
+      console.error('ジャンル削除エラー:', error)
+      alert('ジャンルの削除に失敗しました')
+    }
+  }
+
   // AI分析を実行
   const runAnalysis = async () => {
     setAnalyzing(true)
     try {
-      const apiUrl = getApiUrl()
-      const response = await fetch(`${apiUrl}/api/preference/analyze`, {
+      const response = await apiFetch('/api/preference/analyze', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'ngrok-skip-browser-warning': 'true'
         }
       })
       const data = await response.json()
@@ -357,10 +493,8 @@ export default function HistoryPage() {
     if (!confirm('この店舗を削除しますか？')) return
     
     try {
-      const apiUrl = getApiUrl()
-      await fetch(`${apiUrl}/api/saved-places/delete?placeId=${encodeURIComponent(placeId)}`, {
+      await apiFetch(`/api/saved-places/delete?placeId=${encodeURIComponent(placeId)}`, {
         method: 'DELETE',
-        headers: { 'ngrok-skip-browser-warning': 'true' }
       })
       setSavedPlaces(prev => prev.filter(p => p.placeId !== placeId))
       setTotalPlaces(prev => prev - 1)
@@ -404,11 +538,10 @@ export default function HistoryPage() {
       if (editingPlace.placeGoogleMapsUri) requestBody.placeGoogleMapsUri = editingPlace.placeGoogleMapsUri
       if (editingPlace.photoUrl) requestBody.photoUrl = editingPlace.photoUrl
 
-      const response = await fetch(`${apiUrl}/api/saved-places/save`, {
+      const response = await apiFetch('/api/saved-places/save', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'ngrok-skip-browser-warning': 'true'
         },
         body: JSON.stringify(requestBody)
       })
@@ -592,11 +725,10 @@ export default function HistoryPage() {
 
       console.log('送信データ:', JSON.stringify(requestBody))
 
-      const response = await fetch(`${apiUrl}/api/saved-places/save`, {
+      const response = await apiFetch('/api/saved-places/save', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'ngrok-skip-browser-warning': 'true'
         },
         body: JSON.stringify(requestBody)
       })
@@ -644,6 +776,8 @@ export default function HistoryPage() {
     fetchMapData()
     fetchSavedPlaces()
     fetchPreference()
+    fetchSearchHistory()
+    fetchCustomGenres()
   }, [])
 
   // Leafletスクリプトを読み込み
@@ -673,6 +807,7 @@ export default function HistoryPage() {
       mapInstanceRef.current.remove()
       mapInstanceRef.current = null
     }
+    markersRef.current = []
 
     const map = L.map(mapContainerRef.current, {
       scrollWheelZoom: true,
@@ -690,16 +825,11 @@ export default function HistoryPage() {
       return genreInfo?.color || '#f59e0b'
     }
 
-    // マーカーを追加してboundsを計算
+    // マーカーを追加してboundsを計算（すべてのマーカーを作成し、フィルタは別のuseEffectで処理）
     const bounds: [number, number][] = []
     markersRef.current = []
     
-    // フィルタリングされたマーカー
-    const filteredMarkers = selectedGenreFilter 
-      ? mapData.markers.filter(m => m.genre === selectedGenreFilter)
-      : mapData.markers
-    
-    filteredMarkers.forEach((marker, index) => {
+    mapData.markers.forEach((marker, index) => {
       bounds.push([marker.lat, marker.lng])
       
       const markerColor = getGenreColor(marker.genre)
@@ -710,27 +840,88 @@ export default function HistoryPage() {
       const b = Math.max(0, parseInt(darkerColor.slice(4, 6), 16) - 30)
       const gradientEnd = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
       
-      const icon = L.divIcon({
-        className: 'custom-marker',
-        html: `<div style="
-          background: linear-gradient(135deg, ${markerColor} 0%, ${gradientEnd} 100%);
-          color: white;
-          width: 32px;
-          height: 32px;
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: bold;
-          font-size: 13px;
-          border: 3px solid white;
-          box-shadow: 0 3px 10px rgba(0,0,0,0.3);
-          cursor: pointer;
-          transition: transform 0.2s;
-        ">${index + 1}</div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16]
-      })
+      // サムネイルサイズの設定
+      const thumbSizeConfig = {
+        small: { size: 36, badge: 14, fontSize: 8, iconSize: 42 },
+        medium: { size: 48, badge: 18, fontSize: 10, iconSize: 54 },
+        large: { size: 64, badge: 22, fontSize: 12, iconSize: 70 }
+      }
+      const sizeConfig = thumbSizeConfig[thumbnailSize]
+
+      // サムネイル表示モードか番号表示モードかでマーカーアイコンを変更
+      const icon = showThumbnailMarkers && marker.photoUrl
+        ? L.divIcon({
+            className: 'custom-marker thumbnail-marker',
+            html: `<div style="
+              width: ${sizeConfig.size}px; 
+              height: ${sizeConfig.size}px; 
+              border: 3px solid white; 
+              border-radius: 8px; 
+              box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+              overflow: hidden;
+              position: relative;
+              background: #f3f4f6;
+            ">
+              <img src="${marker.photoUrl}" style="
+                width: 100%; 
+                height: 100%; 
+                object-fit: cover;
+              " onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+              <div style="
+                display: none;
+                width: 100%;
+                height: 100%;
+                position: absolute;
+                top: 0;
+                left: 0;
+                background: linear-gradient(135deg, ${markerColor} 0%, ${gradientEnd} 100%);
+                align-items: center;
+                justify-content: center;
+                color: white;
+                font-weight: bold;
+                font-size: 14px;
+              ">${index + 1}</div>
+              <div style="
+                position: absolute;
+                bottom: -2px;
+                right: -2px;
+                width: ${sizeConfig.badge}px;
+                height: ${sizeConfig.badge}px;
+                background: linear-gradient(135deg, ${markerColor} 0%, ${gradientEnd} 100%);
+                border: 2px solid white;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: white;
+                font-weight: bold;
+                font-size: ${sizeConfig.fontSize}px;
+              ">${index + 1}</div>
+            </div>`,
+            iconSize: [sizeConfig.iconSize, sizeConfig.iconSize],
+            iconAnchor: [sizeConfig.iconSize / 2, sizeConfig.iconSize / 2]
+          })
+        : L.divIcon({
+            className: 'custom-marker',
+            html: `<div style="
+              background: linear-gradient(135deg, ${markerColor} 0%, ${gradientEnd} 100%);
+              color: white;
+              width: 32px;
+              height: 32px;
+              border-radius: 50%;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              font-weight: bold;
+              font-size: 13px;
+              border: 3px solid white;
+              box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+              cursor: pointer;
+              transition: transform 0.2s;
+            ">${index + 1}</div>`,
+            iconSize: [32, 32],
+            iconAnchor: [16, 16]
+          })
 
       // タッチデバイス判定
       const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0
@@ -774,11 +965,19 @@ export default function HistoryPage() {
         .bindPopup(popupContent, { 
           maxWidth: isTouchDevice ? 230 : 300, 
           minWidth: isTouchDevice ? 180 : 200,
-          autoPan: true,
-          autoPanPadding: [20, 20]
+          autoPan: false
         })
       
-      markersRef.current.push(leafletMarker)
+      // マーカーをrefに保存（後でアイコン更新・フィルタ用）
+      markersRef.current.push({
+        marker: leafletMarker,
+        photoUrl: marker.photoUrl || '',
+        index,
+        color: markerColor,
+        gradientEnd,
+        genre: marker.genre,
+        isOnMap: true
+      })
       
       // ホバーでポップアップを開く（PCのみ）
       if (!isTouchDevice) {
@@ -806,7 +1005,117 @@ export default function HistoryPage() {
       }
       markersRef.current = []
     }
-  }, [activeTab, mapData, selectedGenreFilter])
+  }, [activeTab, mapData])
+
+  // サムネイル表示モードまたはサイズ変更時にマーカーアイコンを更新（地図は再初期化しない）
+  useEffect(() => {
+    if (!window.L || markersRef.current.length === 0) return
+
+    const L = window.L
+    const thumbSizeConfig = {
+      small: { size: 36, badge: 14, fontSize: 8, iconSize: 42 },
+      medium: { size: 48, badge: 18, fontSize: 10, iconSize: 54 },
+      large: { size: 64, badge: 22, fontSize: 12, iconSize: 70 }
+    }
+    const sizeConfig = thumbSizeConfig[thumbnailSize]
+
+    markersRef.current.forEach(({ marker, photoUrl, index, color, gradientEnd }) => {
+      const newIcon = showThumbnailMarkers && photoUrl
+        ? L.divIcon({
+            className: 'custom-marker thumbnail-marker',
+            html: `<div style="
+              width: ${sizeConfig.size}px; 
+              height: ${sizeConfig.size}px; 
+              border: 3px solid white; 
+              border-radius: 8px; 
+              box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+              overflow: hidden;
+              position: relative;
+              background: #f3f4f6;
+            ">
+              <img src="${photoUrl}" style="
+                width: 100%; 
+                height: 100%; 
+                object-fit: cover;
+              " onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+              <div style="
+                display: none;
+                width: 100%;
+                height: 100%;
+                position: absolute;
+                top: 0;
+                left: 0;
+                background: linear-gradient(135deg, ${color} 0%, ${gradientEnd} 100%);
+                align-items: center;
+                justify-content: center;
+                color: white;
+                font-weight: bold;
+                font-size: 14px;
+              ">${index + 1}</div>
+              <div style="
+                position: absolute;
+                bottom: -2px;
+                right: -2px;
+                width: ${sizeConfig.badge}px;
+                height: ${sizeConfig.badge}px;
+                background: linear-gradient(135deg, ${color} 0%, ${gradientEnd} 100%);
+                border: 2px solid white;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: white;
+                font-weight: bold;
+                font-size: ${sizeConfig.fontSize}px;
+              ">${index + 1}</div>
+            </div>`,
+            iconSize: [sizeConfig.iconSize, sizeConfig.iconSize],
+            iconAnchor: [sizeConfig.iconSize / 2, sizeConfig.iconSize / 2]
+          })
+        : L.divIcon({
+            className: 'custom-marker',
+            html: `<div style="
+              background: linear-gradient(135deg, ${color} 0%, ${gradientEnd} 100%);
+              color: white;
+              width: 32px;
+              height: 32px;
+              border-radius: 50%;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              font-weight: bold;
+              font-size: 13px;
+              border: 3px solid white;
+              box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+              cursor: pointer;
+              transition: transform 0.2s;
+            ">${index + 1}</div>`,
+            iconSize: [32, 32],
+            iconAnchor: [16, 16]
+          })
+
+      marker.setIcon(newIcon)
+    })
+  }, [showThumbnailMarkers, thumbnailSize])
+
+  // ジャンルフィルター変更時にマーカーの表示/非表示を切り替える（地図は再初期化しない）
+  useEffect(() => {
+    if (!mapInstanceRef.current || markersRef.current.length === 0) return
+
+    markersRef.current.forEach((item) => {
+      const shouldShow = selectedGenreFilter === null || item.genre === selectedGenreFilter
+      
+      if (shouldShow && !item.isOnMap) {
+        // 表示すべきで、地図にない場合は追加
+        item.marker.addTo(mapInstanceRef.current!)
+        item.isOnMap = true
+      } else if (!shouldShow && item.isOnMap) {
+        // 非表示にすべきで、地図にある場合は削除
+        item.marker.remove()
+        item.isOnMap = false
+      }
+    })
+  }, [selectedGenreFilter])
 
   // マップポップアップから編集を開始するためのグローバル関数を設定
   useEffect(() => {
@@ -890,6 +1199,24 @@ export default function HistoryPage() {
     return translations[genre] || genre
   }
 
+  // 認証チェック中はローディング表示
+  if (isAuthChecking) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'linear-gradient(135deg, #fef3c7 0%, #fcd34d 50%, #f59e0b 100%)'
+      }}>
+        <div style={{ textAlign: 'center', color: '#78350f' }}>
+          <div style={{ fontSize: '48px', marginBottom: '16px' }}>📊</div>
+          <div>読み込み中...</div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div 
       className="history-container"
@@ -945,12 +1272,14 @@ export default function HistoryPage() {
         {[
           { key: 'report', label: '🗺️ レポート', desc: 'マイグルメマップ' },
           { key: 'history', label: '💾 履歴', desc: '保存した店舗' },
+          { key: 'search-history', label: '🔍 検索履歴', desc: '過去の検索' },
+          { key: 'genres', label: '🏷️ ジャンル', desc: 'カスタム管理' },
           { key: 'analysis', label: '🤖 AI分析', desc: '嗜好分析' }
         ].map(tab => (
           <button
             key={tab.key}
             className="history-tab-btn"
-            onClick={() => setActiveTab(tab.key as 'report' | 'history' | 'analysis')}
+            onClick={() => setActiveTab(tab.key as 'report' | 'history' | 'analysis' | 'search-history' | 'genres')}
             style={{
               flex: 1,
               padding: '16px',
@@ -1080,7 +1409,7 @@ export default function HistoryPage() {
                   style={{
                     display: 'flex',
                     justifyContent: 'flex-end',
-                    gap: '8px',
+                    gap: '6px',
                     marginBottom: '12px',
                     flexWrap: 'wrap'
                   }}
@@ -1090,13 +1419,13 @@ export default function HistoryPage() {
                     className="map-btn"
                     onClick={zoomIn}
                     style={{
-                      padding: '8px 14px',
+                      padding: '6px 12px',
                       borderRadius: '6px',
                       border: '1px solid #d1d5db',
                       background: 'white',
                       color: '#374151',
                       cursor: 'pointer',
-                      fontSize: '1rem',
+                      fontSize: '0.9rem',
                       fontWeight: 'bold',
                       display: 'flex',
                       alignItems: 'center',
@@ -1110,13 +1439,13 @@ export default function HistoryPage() {
                     className="map-btn"
                     onClick={zoomOut}
                     style={{
-                      padding: '8px 14px',
+                      padding: '6px 12px',
                       borderRadius: '6px',
                       border: '1px solid #d1d5db',
                       background: 'white',
                       color: '#374151',
                       cursor: 'pointer',
-                      fontSize: '1rem',
+                      fontSize: '0.9rem',
                       fontWeight: 'bold',
                       display: 'flex',
                       alignItems: 'center',
@@ -1127,34 +1456,118 @@ export default function HistoryPage() {
                   </button>
                   <button
                     type="button"
-                    className="map-btn"
+                    className="map-btn map-ctrl-btn"
                     onClick={resetMapView}
                     style={{
-                      padding: '8px 14px',
+                      padding: '6px 10px',
                       borderRadius: '6px',
                       border: '1px solid #f59e0b',
                       background: '#fef3c7',
                       color: '#92400e',
                       cursor: 'pointer',
-                      fontSize: '0.85rem',
+                      fontSize: '0.75rem',
                       fontWeight: 'bold',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '4px'
+                      gap: '4px',
+                      whiteSpace: 'nowrap'
                     }}
                   >
-                    🔄 全店舗表示
+                    🔄 <span className="btn-text">リセット</span>
                   </button>
+                  {/* エクスパンドボタン */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMapExpanded(!isMapExpanded)
+                      // 地図サイズ変更後にLeafletに再描画を通知
+                      setTimeout(() => {
+                        if (mapInstanceRef.current) {
+                          mapInstanceRef.current.invalidateSize()
+                        }
+                      }, 100)
+                    }}
+                    className="map-expand-btn map-ctrl-btn"
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #8b5cf6',
+                      background: isMapExpanded ? '#8b5cf6' : '#f5f3ff',
+                      color: isMapExpanded ? 'white' : '#7c3aed',
+                      cursor: 'pointer',
+                      fontSize: '0.75rem',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {isMapExpanded ? '🔽' : '🔼'} <span className="btn-text">{isMapExpanded ? '縮小' : '拡大'}</span>
+                  </button>
+                  {/* サムネイル表示切替ボタン */}
+                  <button
+                    type="button"
+                    className="map-btn map-ctrl-btn"
+                    onClick={() => setShowThumbnailMarkers(!showThumbnailMarkers)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #ec4899',
+                      background: showThumbnailMarkers ? '#ec4899' : '#fdf2f8',
+                      color: showThumbnailMarkers ? 'white' : '#db2777',
+                      cursor: 'pointer',
+                      fontSize: '0.75rem',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    🖼️ <span className="btn-text">{showThumbnailMarkers ? '番号' : '写真'}</span>
+                  </button>
+                  {/* サムネイルサイズ切替ボタン（写真表示中のみ） */}
+                  {showThumbnailMarkers && (
+                    <div style={{
+                      display: 'flex',
+                      border: '1px solid #d1d5db',
+                      borderRadius: '6px',
+                      overflow: 'hidden',
+                      flexShrink: 0
+                    }}>
+                      {(['small', 'medium', 'large'] as const).map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          onClick={() => setThumbnailSize(size)}
+                          style={{
+                            padding: '6px 8px',
+                            border: 'none',
+                            background: thumbnailSize === size ? '#6b7280' : 'white',
+                            color: thumbnailSize === size ? 'white' : '#374151',
+                            cursor: 'pointer',
+                            fontSize: '0.7rem',
+                            fontWeight: 'bold',
+                            borderRight: size !== 'large' ? '1px solid #d1d5db' : 'none'
+                          }}
+                        >
+                          {size === 'small' ? '小' : size === 'medium' ? '中' : '大'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div
                   ref={mapContainerRef}
-                  className="map-container"
+                  className={`map-container ${isMapExpanded ? 'map-expanded' : ''}`}
                   style={{
-                    height: '500px',
+                    height: isMapExpanded ? '700px' : '500px',
                     borderRadius: '12px',
                     overflow: 'hidden',
-                    border: '2px solid #e5e7eb'
+                    border: '2px solid #e5e7eb',
+                    transition: 'height 0.3s ease'
                   }}
                 />
               </>
@@ -1737,18 +2150,23 @@ export default function HistoryPage() {
                         }}
                       >
                         <option value="restaurant">レストラン</option>
-                        <option value="japanese_restaurant">和食</option>
                         <option value="ramen_restaurant">ラーメン</option>
                         <option value="sushi_restaurant">寿司</option>
+                        <option value="japanese_restaurant">和食</option>
                         <option value="chinese_restaurant">中華</option>
                         <option value="italian_restaurant">イタリアン</option>
                         <option value="korean_restaurant">韓国料理</option>
-                        <option value="indian_restaurant">インド料理</option>
-                        <option value="thai_restaurant">タイ料理</option>
-                        <option value="fast_food_restaurant">ファストフード</option>
                         <option value="cafe">カフェ</option>
                         <option value="bar">バー</option>
-                        <option value="dessert_shop">スイーツ</option>
+                        {customGenres.length > 0 && (
+                          <optgroup label="カスタムジャンル">
+                            {customGenres.map(genre => (
+                              <option key={genre.id} value={`custom_${genre.name}`}>
+                                {genre.emoji} {genre.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
                       </select>
                     </div>
 
@@ -1864,6 +2282,131 @@ export default function HistoryPage() {
               </div>
             )}
 
+          </div>
+        )}
+
+        {/* 検索履歴タブ */}
+        {activeTab === 'search-history' && (
+          <div 
+            className="history-content"
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+            }}
+          >
+            <h2 style={{ margin: '0 0 16px', color: '#78350f' }}>🔍 検索履歴</h2>
+            <p style={{ color: '#6b7280', marginBottom: '20px' }}>
+              過去に検索した気分やキーワードを確認できます
+            </p>
+
+            {searchHistoryLoading ? (
+              <div style={{ textAlign: 'center', padding: '40px' }}>
+                <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🔄</div>
+                <p>読み込み中...</p>
+              </div>
+            ) : searchHistories.length === 0 ? (
+              <div style={{
+                textAlign: 'center',
+                padding: '60px',
+                background: '#fef3c7',
+                borderRadius: '12px'
+              }}>
+                <div style={{ fontSize: '3rem', marginBottom: '16px' }}>🔍</div>
+                <p style={{ color: '#78350f', fontSize: '1.1rem' }}>
+                  検索履歴がありません
+                </p>
+                <p style={{ color: '#92400e', fontSize: '0.9rem', marginTop: '8px' }}>
+                  グルメ検索をすると、ここに履歴が表示されます
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {searchHistories.map((history) => (
+                  <div
+                    key={history.id}
+                    style={{
+                      background: '#fefce8',
+                      borderRadius: '12px',
+                      padding: '16px',
+                      border: '1px solid #fde047'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
+                      <div>
+                        {history.moodPath && history.moodPath.length > 0 && (
+                          <div style={{ 
+                            display: 'flex', 
+                            gap: '8px', 
+                            flexWrap: 'wrap',
+                            marginBottom: '8px'
+                          }}>
+                            {history.moodPath.map((mood, idx) => (
+                              <span
+                                key={idx}
+                                style={{
+                                  background: '#f59e0b',
+                                  color: 'white',
+                                  padding: '4px 12px',
+                                  borderRadius: '20px',
+                                  fontSize: '0.85rem',
+                                  fontWeight: 'bold'
+                                }}
+                              >
+                                {mood}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {history.freewords && history.freewords.length > 0 && (
+                          <div style={{ 
+                            display: 'flex', 
+                            gap: '8px', 
+                            flexWrap: 'wrap',
+                            marginBottom: '8px'
+                          }}>
+                            {history.freewords.map((word, idx) => (
+                              <span
+                                key={idx}
+                                style={{
+                                  background: '#dbeafe',
+                                  color: '#1d4ed8',
+                                  padding: '4px 12px',
+                                  borderRadius: '20px',
+                                  fontSize: '0.85rem'
+                                }}
+                              >
+                                ✏️ {word}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>
+                        {new Date(history.createdAt).toLocaleDateString('ja-JP', {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </span>
+                    </div>
+                    
+                    
+                    <div style={{ 
+                      display: 'flex', 
+                      justifyContent: 'space-between',
+                      fontSize: '0.85rem',
+                      color: '#6b7280'
+                    }}>
+                      <span>📍 {history.searchAddress || '住所未指定'}</span>
+                      <span>🏪 {history.resultCount}件の結果</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -2068,7 +2611,356 @@ export default function HistoryPage() {
             )}
           </div>
         )}
+
+        {/* ジャンル管理タブ */}
+        {activeTab === 'genres' && (
+          <div 
+            className="history-content"
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              boxShadow: '0 4px 16px rgba(0,0,0,0.1)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+              <div>
+                <h2 style={{ margin: '0 0 4px', color: '#78350f' }}>🏷️ カスタムジャンル管理</h2>
+                <p style={{ color: '#6b7280', margin: 0, fontSize: '0.9rem' }}>
+                  マイグルメマップで使用するジャンルをカスタマイズできます
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setEditingGenre(null)
+                  setGenreForm({ name: '', emoji: '🍽️', color: '#6b7280' })
+                  setShowGenreModal(true)
+                }}
+                style={{
+                  padding: '10px 20px',
+                  background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold',
+                  fontSize: '0.9rem'
+                }}
+              >
+                ＋ 追加
+              </button>
+            </div>
+
+            {/* デフォルトジャンル一覧 */}
+            <div style={{ marginBottom: '24px' }}>
+              <h3 style={{ margin: '0 0 12px', color: '#374151', fontSize: '1rem' }}>📋 デフォルトジャンル</h3>
+              <div style={{ 
+                display: 'flex', 
+                flexWrap: 'wrap', 
+                gap: '8px',
+                padding: '16px',
+                background: '#f3f4f6',
+                borderRadius: '12px'
+              }}>
+                {[
+                  { name: 'レストラン', emoji: '🍽️', color: '#6b7280' },
+                  { name: 'ラーメン', emoji: '🍜', color: '#eab308' },
+                  { name: '寿司', emoji: '🍣', color: '#dc2626' },
+                  { name: '和食', emoji: '🍱', color: '#dc2626' },
+                  { name: '中華', emoji: '🥟', color: '#ea580c' },
+                  { name: 'イタリアン', emoji: '🍝', color: '#16a34a' },
+                  { name: '韓国料理', emoji: '🌶️', color: '#9333ea' },
+                  { name: 'カフェ', emoji: '☕', color: '#8b5cf6' },
+                  { name: 'バー', emoji: '🍸', color: '#6366f1' }
+                ].map((genre, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      padding: '6px 12px',
+                      background: 'white',
+                      borderRadius: '20px',
+                      fontSize: '0.85rem',
+                      border: `2px solid ${genre.color}`,
+                      color: genre.color
+                    }}
+                  >
+                    {genre.emoji} {genre.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* カスタムジャンル一覧 */}
+            <div>
+              <h3 style={{ margin: '0 0 12px', color: '#374151', fontSize: '1rem' }}>✨ カスタムジャンル</h3>
+              
+              {customGenresLoading ? (
+                <div style={{ textAlign: 'center', padding: '40px' }}>
+                  <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🔄</div>
+                  <p>読み込み中...</p>
+                </div>
+              ) : customGenres.length === 0 ? (
+                <div style={{
+                  textAlign: 'center',
+                  padding: '40px',
+                  background: '#fef3c7',
+                  borderRadius: '12px'
+                }}>
+                  <div style={{ fontSize: '2rem', marginBottom: '12px' }}>🏷️</div>
+                  <p style={{ color: '#78350f', margin: 0 }}>
+                    カスタムジャンルがありません
+                  </p>
+                  <p style={{ color: '#92400e', fontSize: '0.85rem', marginTop: '8px' }}>
+                    「＋追加」ボタンから新しいジャンルを作成できます
+                  </p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {customGenres.map((genre) => (
+                    <div
+                      key={genre.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '12px 16px',
+                        background: '#fefce8',
+                        borderRadius: '10px',
+                        border: '1px solid #fde047'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <span style={{
+                          width: '36px',
+                          height: '36px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          background: genre.color || '#6b7280',
+                          borderRadius: '8px',
+                          fontSize: '1.2rem'
+                        }}>
+                          {genre.emoji || '🍽️'}
+                        </span>
+                        <span style={{ fontWeight: 'bold', color: '#1f2937' }}>{genre.name}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          onClick={() => {
+                            setEditingGenre(genre)
+                            setGenreForm({
+                              name: genre.name,
+                              emoji: genre.emoji || '🍽️',
+                              color: genre.color || '#6b7280'
+                            })
+                            setShowGenreModal(true)
+                          }}
+                          style={{
+                            padding: '6px 12px',
+                            background: '#dbeafe',
+                            color: '#1d4ed8',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            fontSize: '0.85rem',
+                            fontWeight: 'bold'
+                          }}
+                        >
+                          ✏️ 編集
+                        </button>
+                        <button
+                          onClick={() => deleteCustomGenre(genre.id)}
+                          style={{
+                            padding: '6px 12px',
+                            background: '#fee2e2',
+                            color: '#dc2626',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            fontSize: '0.85rem',
+                            fontWeight: 'bold'
+                          }}
+                        >
+                          🗑️
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* ジャンル編集モーダル */}
+      {showGenreModal && (
+        <div 
+          className="modal-overlay"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0,0,0,0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '20px'
+          }}
+        >
+          <div 
+            className="modal-content"
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              maxWidth: '400px',
+              width: '100%'
+            }}
+          >
+            <h3 style={{ margin: '0 0 20px', color: '#78350f' }}>
+              {editingGenre ? '✏️ ジャンルを編集' : '➕ 新しいジャンル'}
+            </h3>
+            
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* ジャンル名 */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  ジャンル名 <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  value={genreForm.name}
+                  onChange={(e) => setGenreForm(prev => ({ ...prev, name: e.target.value }))}
+                  placeholder="例: 焼肉"
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    border: '2px solid #e5e7eb',
+                    borderRadius: '8px',
+                    fontSize: '1rem',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+
+              {/* 絵文字 */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  絵文字
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {['🍽️', '🍖', '🍕', '🍣', '🍔', '🍛', '🥗', '🍲', '🌮', '🥘', '🍗', '🥩'].map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => setGenreForm(prev => ({ ...prev, emoji }))}
+                      style={{
+                        width: '40px',
+                        height: '40px',
+                        border: genreForm.emoji === emoji ? '3px solid #f59e0b' : '2px solid #e5e7eb',
+                        borderRadius: '8px',
+                        background: genreForm.emoji === emoji ? '#fef3c7' : 'white',
+                        fontSize: '1.3rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 色 */}
+              <div>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 'bold', color: '#374151' }}>
+                  色
+                </label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea', '#ec4899', '#6b7280', '#f59e0b'].map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      onClick={() => setGenreForm(prev => ({ ...prev, color }))}
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        border: genreForm.color === color ? '3px solid #1f2937' : '2px solid #e5e7eb',
+                        borderRadius: '50%',
+                        background: color,
+                        cursor: 'pointer'
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* プレビュー */}
+              <div style={{ 
+                padding: '16px', 
+                background: '#f3f4f6', 
+                borderRadius: '12px',
+                textAlign: 'center'
+              }}>
+                <p style={{ margin: '0 0 8px', color: '#6b7280', fontSize: '0.85rem' }}>プレビュー</p>
+                <span style={{
+                  padding: '8px 16px',
+                  background: 'white',
+                  borderRadius: '20px',
+                  border: `2px solid ${genreForm.color}`,
+                  color: genreForm.color,
+                  fontWeight: 'bold'
+                }}>
+                  {genreForm.emoji} {genreForm.name || 'ジャンル名'}
+                </span>
+              </div>
+
+              {/* ボタン */}
+              <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
+                <button
+                  onClick={() => {
+                    setShowGenreModal(false)
+                    setEditingGenre(null)
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '12px',
+                    background: '#f3f4f6',
+                    color: '#374151',
+                    border: 'none',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontWeight: 'bold'
+                  }}
+                >
+                  キャンセル
+                </button>
+                <button
+                  onClick={saveCustomGenre}
+                  disabled={!genreForm.name}
+                  style={{
+                    flex: 1,
+                    padding: '12px',
+                    background: genreForm.name 
+                      ? 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)' 
+                      : '#d1d5db',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '8px',
+                    cursor: genreForm.name ? 'pointer' : 'not-allowed',
+                    fontWeight: 'bold'
+                  }}
+                >
+                  {editingGenre ? '更新' : '作成'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 編集モーダル（全タブ共通） */}
       {showEditModal && editingPlace && (
@@ -2169,6 +3061,15 @@ export default function HistoryPage() {
                   <option value="korean_restaurant">韓国料理</option>
                   <option value="cafe">カフェ</option>
                   <option value="bar">バー</option>
+                  {customGenres.length > 0 && (
+                    <optgroup label="カスタムジャンル">
+                      {customGenres.map(genre => (
+                        <option key={genre.id} value={`custom_${genre.name}`}>
+                          {genre.emoji} {genre.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
 
@@ -2305,6 +3206,11 @@ export default function HistoryPage() {
         
         /* スマホ用 */
         @media (max-width: 768px) {
+          /* 地図コントロールボタン - スマホ版ではテキスト非表示 */
+          .map-ctrl-btn .btn-text {
+            display: none !important;
+          }
+          
           /* ヘッダー */
           .history-header {
             flex-direction: column !important;
@@ -2367,6 +3273,10 @@ export default function HistoryPage() {
           /* 地図コンテナ */
           .map-container {
             height: 300px !important;
+          }
+          
+          .map-container.map-expanded {
+            height: 500px !important;
           }
           
           /* Leaflet attribution スマホ用 */
@@ -2511,6 +3421,10 @@ export default function HistoryPage() {
           
           .map-container {
             height: 250px !important;
+          }
+          
+          .map-container.map-expanded {
+            height: 450px !important;
           }
           
           .modal-content {

@@ -65,6 +65,12 @@ func main() {
 	http.HandleFunc("/", handleRoot)
 	http.HandleFunc("/api/health", handleHealth)
 
+	// ユーザー認証 API
+	http.HandleFunc("/api/auth/register", handleRegister)
+	http.HandleFunc("/api/auth/login", handleLogin)
+	http.HandleFunc("/api/auth/user", handleGetCurrentUser)
+	http.HandleFunc("/api/auth/users", handleGetAllUsers)
+
 	// Google Places API（必要なもののみ）
 	http.HandleFunc("/api/google/search", handleGoogleSearch)
 	http.HandleFunc("/api/google/reverse-geocode", handleReverseGeocode)
@@ -84,6 +90,16 @@ func main() {
 	http.HandleFunc("/api/history/map", handleGetMapData)
 	http.HandleFunc("/api/preference", handleGetPreference)
 	http.HandleFunc("/api/preference/analyze", handleAnalyzePreference)
+
+	// 検索履歴 API
+	http.HandleFunc("/api/search-history", handleGetSearchHistory)
+	http.HandleFunc("/api/search-history/save", handleSaveSearchHistory)
+
+	// カスタムジャンル API
+	http.HandleFunc("/api/custom-genres", handleGetCustomGenres)
+	http.HandleFunc("/api/custom-genres/create", handleCreateCustomGenre)
+	http.HandleFunc("/api/custom-genres/update", handleUpdateCustomGenre)
+	http.HandleFunc("/api/custom-genres/delete", handleDeleteCustomGenre)
 
 	// ツリーエディタ API
 	http.HandleFunc("/api/tree", handleGetTree)
@@ -132,6 +148,9 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 		Data: map[string]interface{}{
 			"endpoints": []string{
 				"GET /api/health - ヘルスチェック",
+				"POST /api/auth/register - ユーザー登録",
+				"POST /api/auth/login - ログイン",
+				"GET /api/auth/users - ユーザー一覧",
 				"GET /api/gourmet/mood-tree - ワードツリー取得",
 				"POST /api/gourmet/search-by-mood-path - ワードパス検索",
 				"GET /api/tree - ツリーデータ取得",

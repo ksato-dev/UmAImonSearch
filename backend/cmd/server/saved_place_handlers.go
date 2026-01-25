@@ -61,7 +61,7 @@ func handleSavePlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	place := &db.SavedPlace{
 		UserID:             userID,
@@ -119,7 +119,7 @@ func handleDeleteSavedPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	if err := db.DeleteSavedPlace(userID, placeID); err != nil {
 		log.Printf("[店舗削除] データベースエラー: %v", err)
@@ -163,7 +163,7 @@ func handleGetSavedPlaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	places, err := db.GetSavedPlaces(userID, limit, offset)
 	if err != nil {
@@ -201,7 +201,7 @@ func handleGetSavedPlaceIDs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	placeIDs, err := db.GetSavedPlaceIDs(userID)
 	if err != nil {
@@ -245,7 +245,7 @@ func handleCheckSavedPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	isSaved, err := db.IsSavedPlace(userID, placeID)
 	if err != nil {

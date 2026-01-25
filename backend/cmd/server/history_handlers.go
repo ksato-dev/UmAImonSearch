@@ -30,7 +30,7 @@ func handleGetPreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	pref, err := db.GetUserPreference(userID)
 	if err != nil {
@@ -77,7 +77,7 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	// 保存店舗を取得
 	places, err := db.GetAllSavedPlaces(userID)
@@ -289,7 +289,7 @@ func handleGetMapData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := db.DefaultUserID
+	userID := getUserIDFromRequest(r)
 
 	mapData, err := db.GetMapData(userID)
 	if err != nil {
@@ -312,6 +312,11 @@ func handleGetMapData(w http.ResponseWriter, r *http.Request) {
 }
 
 func translatePlaceType(placeType string) string {
+	// カスタムジャンルの場合（custom_焼肉 → 焼肉）
+	if len(placeType) > 7 && placeType[:7] == "custom_" {
+		return placeType[7:]
+	}
+
 	translations := map[string]string{
 		"restaurant":            "レストラン",
 		"cafe":                  "カフェ",
@@ -381,4 +386,289 @@ func extractAreaFromAddress(address string) string {
 		return string(r[:10])
 	}
 	return address
+}
+// ========== Search History Handlers ==========
+
+// handleGetSearchHistory は検索履歴を取得する
+func handleGetSearchHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "GET" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "GETメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	userID := getUserIDFromRequest(r)
+
+	histories, err := db.GetSearchHistory(userID, 50)
+	if err != nil {
+		log.Printf("[検索履歴取得] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "検索履歴の取得に失敗しました"})
+		return
+	}
+
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"histories": histories,
+		"count":     len(histories),
+	})
+}
+
+// handleSaveSearchHistory は検索履歴を保存する
+func handleSaveSearchHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "POST" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "POSTメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	var req struct {
+		MoodPath      []string `json:"moodPath"`
+		Freewords     []string `json:"freewords"`
+		AISearchQuery string   `json:"aiSearchQuery"`
+		SearchAddress string   `json:"searchAddress"`
+		SearchLat     *float64 `json:"searchLat"`
+		SearchLng     *float64 `json:"searchLng"`
+		ResultCount   int      `json:"resultCount"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "リクエストの解析に失敗しました"})
+		return
+	}
+
+	history := &db.SearchHistory{
+		UserID:        getUserIDFromRequest(r),
+		MoodPath:      req.MoodPath,
+		Freewords:     req.Freewords,
+		AISearchQuery: req.AISearchQuery,
+		SearchAddress: req.SearchAddress,
+		SearchLat:     req.SearchLat,
+		SearchLng:     req.SearchLng,
+		ResultCount:   req.ResultCount,
+	}
+
+	if err := db.SaveSearchHistory(history); err != nil {
+		log.Printf("[検索履歴保存] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "検索履歴の保存に失敗しました"})
+		return
+	}
+
+	log.Printf("[検索履歴保存] 保存完了: %s", history.ID)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"history": history,
+	})
+}
+
+// ========== Custom Genre Handlers ==========
+
+// handleGetCustomGenres はカスタムジャンル一覧を取得する
+func handleGetCustomGenres(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "GET" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "GETメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	userID := getUserIDFromRequest(r)
+
+	genres, err := db.GetCustomGenres(userID)
+	if err != nil {
+		log.Printf("[カスタムジャンル取得] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "カスタムジャンルの取得に失敗しました"})
+		return
+	}
+
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"genres": genres,
+		"count":  len(genres),
+	})
+}
+
+// handleCreateCustomGenre はカスタムジャンルを作成する
+func handleCreateCustomGenre(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "POST" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "POSTメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	var req struct {
+		Name      string `json:"name"`
+		Emoji     string `json:"emoji"`
+		Color     string `json:"color"`
+		SortOrder int    `json:"sortOrder"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "リクエストの解析に失敗しました"})
+		return
+	}
+
+	if req.Name == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "ジャンル名は必須です"})
+		return
+	}
+
+	genre := &db.CustomGenre{
+		UserID:    getUserIDFromRequest(r),
+		Name:      req.Name,
+		Emoji:     req.Emoji,
+		Color:     req.Color,
+		SortOrder: req.SortOrder,
+	}
+
+	if err := db.CreateCustomGenre(genre); err != nil {
+		log.Printf("[カスタムジャンル作成] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "カスタムジャンルの作成に失敗しました"})
+		return
+	}
+
+	log.Printf("[カスタムジャンル作成] 作成完了: %s", genre.Name)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"genre":   genre,
+	})
+}
+
+// handleUpdateCustomGenre はカスタムジャンルを更新する
+func handleUpdateCustomGenre(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "PUT" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "PUTメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	var req struct {
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		Emoji     string `json:"emoji"`
+		Color     string `json:"color"`
+		SortOrder int    `json:"sortOrder"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "リクエストの解析に失敗しました"})
+		return
+	}
+
+	if req.ID == "" || req.Name == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "IDとジャンル名は必須です"})
+		return
+	}
+
+	genre := &db.CustomGenre{
+		ID:        req.ID,
+		UserID:    getUserIDFromRequest(r),
+		Name:      req.Name,
+		Emoji:     req.Emoji,
+		Color:     req.Color,
+		SortOrder: req.SortOrder,
+	}
+
+	if err := db.UpdateCustomGenre(genre); err != nil {
+		log.Printf("[カスタムジャンル更新] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "カスタムジャンルの更新に失敗しました"})
+		return
+	}
+
+	log.Printf("[カスタムジャンル更新] 更新完了: %s", genre.Name)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"genre":   genre,
+	})
+}
+
+// handleDeleteCustomGenre はカスタムジャンルを削除する
+func handleDeleteCustomGenre(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != "DELETE" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "DELETEメソッドのみ対応"})
+		return
+	}
+
+	if !db.IsAvailable() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "データベースが利用できません"})
+		return
+	}
+
+	var req struct {
+		ID string `json:"id"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "リクエストの解析に失敗しました"})
+		return
+	}
+
+	if req.ID == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "IDは必須です"})
+		return
+	}
+
+	if err := db.DeleteCustomGenre(getUserIDFromRequest(r), req.ID); err != nil {
+		log.Printf("[カスタムジャンル削除] エラー: %v", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(ErrorResponse{Error: "カスタムジャンルの削除に失敗しました"})
+		return
+	}
+
+	log.Printf("[カスタムジャンル削除] 削除完了: %s", req.ID)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+	})
 }

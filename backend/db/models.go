@@ -65,6 +65,97 @@ type SavedPlace struct {
 // DefaultUserID is the guest user ID for unauthenticated users
 const DefaultUserID = "00000000-0000-0000-0000-000000000001"
 
+// ========== User Functions ==========
+
+// CreateUser creates a new user
+func CreateUser(user *User) error {
+	if DB == nil {
+		return nil
+	}
+
+	query := `
+		INSERT INTO users (name, email)
+		VALUES ($1, $2)
+		RETURNING id, created_at, updated_at
+	`
+	err := DB.QueryRow(query, user.Name, user.Email).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+	return err
+}
+
+// GetUserByID retrieves a user by ID
+func GetUserByID(userID string) (*User, error) {
+	if DB == nil {
+		return nil, nil
+	}
+
+	query := `
+		SELECT id, COALESCE(email, ''), COALESCE(name, ''), created_at, updated_at
+		FROM users
+		WHERE id = $1
+	`
+	var user User
+	err := DB.QueryRow(query, userID).Scan(&user.ID, &user.Email, &user.Name, &user.CreatedAt, &user.UpdatedAt)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &user, nil
+}
+
+// GetUserByName retrieves a user by name
+func GetUserByName(name string) (*User, error) {
+	if DB == nil {
+		return nil, nil
+	}
+
+	query := `
+		SELECT id, COALESCE(email, ''), COALESCE(name, ''), created_at, updated_at
+		FROM users
+		WHERE name = $1
+	`
+	var user User
+	err := DB.QueryRow(query, name).Scan(&user.ID, &user.Email, &user.Name, &user.CreatedAt, &user.UpdatedAt)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &user, nil
+}
+
+// GetAllUsers retrieves all users
+func GetAllUsers() ([]User, error) {
+	if DB == nil {
+		return []User{}, nil
+	}
+
+	query := `
+		SELECT id, COALESCE(email, ''), COALESCE(name, ''), created_at, updated_at
+		FROM users
+		ORDER BY created_at DESC
+	`
+	rows, err := DB.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var users []User
+	for rows.Next() {
+		var u User
+		err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.CreatedAt, &u.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+
+	return users, nil
+}
+
 // ========== SavedPlace Functions ==========
 
 // SavePlace saves a place to user's favorites
@@ -480,6 +571,11 @@ func GetMapData(userID string) (*MapData, error) {
 
 // translatePlaceType は英語のplace_typeを日本語に変換
 func translatePlaceType(placeType string) string {
+	// カスタムジャンルの場合（custom_焼肉 → 焼肉）
+	if len(placeType) > 7 && placeType[:7] == "custom_" {
+		return placeType[7:]
+	}
+
 	translations := map[string]string{
 		"restaurant":           "レストラン",
 		"cafe":                 "カフェ",
@@ -512,4 +608,193 @@ func translatePlaceType(placeType string) string {
 		return translated
 	}
 	return placeType
+}
+
+// ========== SearchHistory Functions ==========
+
+// SearchHistory represents a search history entry
+type SearchHistory struct {
+	ID            string    `json:"id"`
+	UserID        string    `json:"userId"`
+	MoodPath      []string  `json:"moodPath,omitempty"`
+	Freewords     []string  `json:"freewords,omitempty"`
+	AISearchQuery string    `json:"aiSearchQuery,omitempty"`
+	SearchAddress string    `json:"searchAddress,omitempty"`
+	SearchLat     *float64  `json:"searchLat,omitempty"`
+	SearchLng     *float64  `json:"searchLng,omitempty"`
+	ResultCount   int       `json:"resultCount"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// SaveSearchHistory saves a search history entry
+func SaveSearchHistory(history *SearchHistory) error {
+	if DB == nil {
+		return nil
+	}
+
+	query := `
+		INSERT INTO search_history 
+		(user_id, mood_path, freewords, ai_search_query, search_address, search_lat, search_lng, result_count)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING id, created_at
+	`
+	err := DB.QueryRow(
+		query,
+		history.UserID,
+		pq.Array(history.MoodPath),
+		pq.Array(history.Freewords),
+		history.AISearchQuery,
+		history.SearchAddress,
+		history.SearchLat,
+		history.SearchLng,
+		history.ResultCount,
+	).Scan(&history.ID, &history.CreatedAt)
+
+	return err
+}
+
+// GetSearchHistory retrieves search history for a user
+func GetSearchHistory(userID string, limit int) ([]SearchHistory, error) {
+	if DB == nil {
+		return []SearchHistory{}, nil
+	}
+
+	query := `
+		SELECT id, user_id, mood_path, freewords, ai_search_query, 
+		       COALESCE(search_address, ''), search_lat, search_lng, result_count, created_at
+		FROM search_history
+		WHERE user_id = $1
+		ORDER BY created_at DESC
+		LIMIT $2
+	`
+	rows, err := DB.Query(query, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var histories []SearchHistory
+	for rows.Next() {
+		var h SearchHistory
+		err := rows.Scan(
+			&h.ID, &h.UserID, pq.Array(&h.MoodPath), pq.Array(&h.Freewords),
+			&h.AISearchQuery, &h.SearchAddress, &h.SearchLat, &h.SearchLng,
+			&h.ResultCount, &h.CreatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		histories = append(histories, h)
+	}
+
+	return histories, nil
+}
+
+// ========== CustomGenre Functions ==========
+
+// CustomGenre represents a user-defined genre
+type CustomGenre struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"userId"`
+	Name      string    `json:"name"`
+	Emoji     string    `json:"emoji,omitempty"`
+	Color     string    `json:"color,omitempty"`
+	SortOrder int       `json:"sortOrder"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// GetCustomGenres retrieves all custom genres for a user
+func GetCustomGenres(userID string) ([]CustomGenre, error) {
+	if DB == nil {
+		return []CustomGenre{}, nil
+	}
+
+	query := `
+		SELECT id, user_id, name, COALESCE(emoji, ''), COALESCE(color, ''), sort_order, created_at, updated_at
+		FROM custom_genres
+		WHERE user_id = $1
+		ORDER BY sort_order ASC, created_at ASC
+	`
+	rows, err := DB.Query(query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var genres []CustomGenre
+	for rows.Next() {
+		var g CustomGenre
+		err := rows.Scan(&g.ID, &g.UserID, &g.Name, &g.Emoji, &g.Color, &g.SortOrder, &g.CreatedAt, &g.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		genres = append(genres, g)
+	}
+
+	return genres, nil
+}
+
+// CreateCustomGenre creates a new custom genre
+func CreateCustomGenre(genre *CustomGenre) error {
+	if DB == nil {
+		return nil
+	}
+
+	query := `
+		INSERT INTO custom_genres (user_id, name, emoji, color, sort_order)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (user_id, name) DO UPDATE SET
+			emoji = EXCLUDED.emoji,
+			color = EXCLUDED.color,
+			sort_order = EXCLUDED.sort_order,
+			updated_at = NOW()
+		RETURNING id, created_at, updated_at
+	`
+	err := DB.QueryRow(
+		query,
+		genre.UserID,
+		genre.Name,
+		genre.Emoji,
+		genre.Color,
+		genre.SortOrder,
+	).Scan(&genre.ID, &genre.CreatedAt, &genre.UpdatedAt)
+
+	return err
+}
+
+// UpdateCustomGenre updates an existing custom genre
+func UpdateCustomGenre(genre *CustomGenre) error {
+	if DB == nil {
+		return nil
+	}
+
+	query := `
+		UPDATE custom_genres
+		SET name = $1, emoji = $2, color = $3, sort_order = $4, updated_at = NOW()
+		WHERE id = $5 AND user_id = $6
+		RETURNING updated_at
+	`
+	err := DB.QueryRow(
+		query,
+		genre.Name,
+		genre.Emoji,
+		genre.Color,
+		genre.SortOrder,
+		genre.ID,
+		genre.UserID,
+	).Scan(&genre.UpdatedAt)
+
+	return err
+}
+
+// DeleteCustomGenre deletes a custom genre
+func DeleteCustomGenre(userID string, genreID string) error {
+	if DB == nil {
+		return nil
+	}
+
+	query := `DELETE FROM custom_genres WHERE user_id = $1 AND id = $2`
+	_, err := DB.Exec(query, userID, genreID)
+	return err
 }

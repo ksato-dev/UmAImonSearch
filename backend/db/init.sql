@@ -181,6 +181,33 @@ CROSS JOIN (VALUES
 WHERE a.name = d.area_name
 ON CONFLICT DO NOTHING;
 
+-- 検索履歴テーブル
+CREATE TABLE IF NOT EXISTS search_history (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    mood_path TEXT[],                           -- 気分パス（例: ["日本食", "麺類", "ラーメン"]）
+    freewords TEXT[],                           -- フリーワード
+    ai_search_query VARCHAR(500),               -- AIが生成した検索クエリ
+    search_address VARCHAR(500),                -- 検索した住所
+    search_lat DOUBLE PRECISION,                -- 検索位置の緯度
+    search_lng DOUBLE PRECISION,                -- 検索位置の経度
+    result_count INTEGER,                       -- 検索結果数
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- カスタムジャンルテーブル
+CREATE TABLE IF NOT EXISTS custom_genres (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL,                 -- ジャンル名
+    emoji VARCHAR(10),                          -- 絵文字
+    color VARCHAR(20),                          -- カラーコード
+    sort_order INTEGER DEFAULT 0,               -- 並び順
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE(user_id, name)                       -- 同じユーザーで同じジャンル名は1つまで
+);
+
 -- インデックス作成
 CREATE INDEX IF NOT EXISTS idx_saved_places_user_id ON saved_places(user_id);
 CREATE INDEX IF NOT EXISTS idx_saved_places_place_id ON saved_places(place_id);
@@ -188,6 +215,9 @@ CREATE INDEX IF NOT EXISTS idx_saved_places_created_at ON saved_places(created_a
 CREATE INDEX IF NOT EXISTS idx_user_preferences_user_id ON user_preferences(user_id);
 CREATE INDEX IF NOT EXISTS idx_areas_region ON areas(region);
 CREATE INDEX IF NOT EXISTS idx_area_details_area_id ON area_details(area_id);
+CREATE INDEX IF NOT EXISTS idx_search_history_user_id ON search_history(user_id);
+CREATE INDEX IF NOT EXISTS idx_search_history_created_at ON search_history(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_custom_genres_user_id ON custom_genres(user_id);
 
 -- 更新日時自動更新用の関数
 CREATE OR REPLACE FUNCTION update_updated_at_column()
