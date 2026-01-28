@@ -684,11 +684,20 @@ export default function HistoryPage() {
       setSelectedPhotoUrl('')
     }
 
-    // 都道府県・市区町村のプルダウン選択状態はリセット（直接入力された値が優先）
-    setPrefectures([])
-    setCities([])
-    setCitiesData([])
-    setTowns([])
+    // 都道府県が抽出された場合は市区町村リストを取得
+    if (prefecture) {
+      fetchCities(prefecture)
+      // 市区町村も抽出された場合は町域リストも取得
+      if (city) {
+        fetchTowns(prefecture, city)
+      } else {
+        setTowns([])
+      }
+    } else {
+      setCities([])
+      setCitiesData([])
+      setTowns([])
+    }
     
     setSearchKeyword('')
     setSearchResults([])
@@ -1271,7 +1280,7 @@ export default function HistoryPage() {
       >
         {[
           { key: 'report', label: '🗺️ レポート', desc: 'マイグルメマップ' },
-          { key: 'history', label: '💾 履歴', desc: '保存した店舗' },
+          { key: 'history', label: '⭐️ お気に入り', desc: '保存した店舗' },
           { key: 'search-history', label: '🔍 検索履歴', desc: '過去の検索' },
           { key: 'genres', label: '🏷️ ジャンル', desc: 'カスタム管理' },
           { key: 'analysis', label: '🤖 AI分析', desc: '嗜好分析' }
@@ -2247,6 +2256,20 @@ export default function HistoryPage() {
                         setSearchResults([])
                         setSelectedPhotoUrl('')
                         setAvailablePhotos([])
+                        setManualForm({
+                          placeName: '',
+                          prefecture: '',
+                          city: '',
+                          town: '',
+                          lat: null,
+                          lng: null,
+                          placeType: 'restaurant',
+                          placeRating: '',
+                          note: ''
+                        })
+                        setCities([])
+                        setCitiesData([])
+                        setTowns([])
                         setShowAddModal(false)
                       }}
                       disabled={addingPlace}

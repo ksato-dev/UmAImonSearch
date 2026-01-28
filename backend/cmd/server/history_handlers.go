@@ -134,6 +134,9 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 		if p.PlaceRating != nil {
 			placeData.WriteString(fmt.Sprintf("   評価: %.1f\n", *p.PlaceRating))
 		}
+		if p.Note != "" {
+			placeData.WriteString(fmt.Sprintf("   メモ: %s\n", p.Note))
+		}
 		placeData.WriteString(fmt.Sprintf("   保存日: %s\n\n", jstTime.Format("2006年1月2日")))
 	}
 
@@ -180,7 +183,8 @@ func handleAnalyzePreference(w http.ResponseWriter, r *http.Request) {
 - 保存された店舗のジャンル分布から傾向を見つけてください
 - エリアの傾向があれば言及してください
 - 評価の傾向があれば言及してください
-- tasteScoresは各項目を0-100の数値で、保存店舗の傾向から推測して評価してください
+- ユーザーのメモがある場合は、その内容から好みや重視するポイントを読み取ってください
+- tasteScoresは各項目を0-100の数値で、保存店舗の傾向やメモの内容から推測して評価してください
   - spicy: 辛いもの好き度
   - sweet: 甘いもの好き度
   - salty: しょっぱいもの好き度
