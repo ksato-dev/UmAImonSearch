@@ -1590,6 +1590,16 @@ export default function GourmetSearch() {
 
   // 最初からやり直す
   const handleReset = () => {
+    // リセットする内容があるか確認
+    const hasContent = selectedPath.length > 0 || addedFreewords.length > 0
+    
+    if (hasContent) {
+      const confirmMessage = '選択した内容をリセットしますか？'
+      if (!window.confirm(confirmMessage)) {
+        return // キャンセルされた場合は何もしない
+      }
+    }
+    
     setCurrentNodes(moodTree)
     setNodeHistory([])
     setSelectedPath([])

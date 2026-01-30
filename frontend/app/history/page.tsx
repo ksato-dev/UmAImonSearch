@@ -96,6 +96,17 @@ interface CustomGenre {
   sortOrder: number
 }
 
+// カスタムマーカーの型（職場など）
+interface CustomMarkerData {
+  id: string
+  name: string
+  emoji: string
+  lat: number
+  lng: number
+  address?: string
+  color: string
+}
+
 // Leaflet型宣言
 declare const L: {
   map: (element: HTMLElement, options?: Record<string, unknown>) => L.Map
@@ -105,6 +116,9 @@ declare const L: {
   latLngBounds: (corners: [number, number][]) => L.LatLngBounds
 }
 declare namespace L {
+  interface MapClickEvent {
+    latlng: LatLng
+  }
   interface Map {
     setView: (center: [number, number], zoom: number) => Map
     fitBounds: (bounds: LatLngBounds, options?: Record<string, unknown>) => Map
@@ -112,6 +126,8 @@ declare namespace L {
     getCenter: () => LatLng
     getZoom: () => number
     invalidateSize: () => Map
+    on: (event: string, handler: (e: MapClickEvent) => void) => Map
+    closePopup: () => Map
   }
   interface LatLng {
     lat: number
@@ -127,6 +143,7 @@ declare namespace L {
     on: (event: string, handler: () => void) => Marker
     setIcon: (icon: Icon) => Marker
     remove: () => Marker
+    getLatLng: () => LatLng
   }
   interface Icon {}
   interface LatLngBounds {}
@@ -159,6 +176,26 @@ export default function HistoryPage() {
   const [showThumbnailMarkers, setShowThumbnailMarkers] = useState(false)
   const [thumbnailSize, setThumbnailSize] = useState<'small' | 'medium' | 'large'>('medium')
   const [isMapExpanded, setIsMapExpanded] = useState(false)
+  
+  // 現在地表示
+  const [currentLocation, setCurrentLocation] = useState<{ lat: number; lng: number } | null>(null)
+  const [isGettingLocation, setIsGettingLocation] = useState(false)
+  const [locationError, setLocationError] = useState<string | null>(null)
+  const currentLocationMarkerRef = useRef<L.Marker | null>(null)
+  
+  // カスタムマーカー（職場など）
+  const [customMarkers, setCustomMarkers] = useState<CustomMarkerData[]>([])
+  const [showCustomMarkerModal, setShowCustomMarkerModal] = useState(false)
+  const [isAddingMarkerByClick, setIsAddingMarkerByClick] = useState(false)
+  const [pendingMarkerLocation, setPendingMarkerLocation] = useState<{ lat: number; lng: number } | null>(null)
+  const [customMarkerForm, setCustomMarkerForm] = useState({
+    name: '',
+    emoji: '🏢',
+    address: '',
+    color: '#6366f1'
+  })
+  const [isGeocodingAddress, setIsGeocodingAddress] = useState(false)
+  const customMarkersRef = useRef<L.Marker[]>([])
   
   // 保存店舗
   const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([])
@@ -339,6 +376,151 @@ export default function HistoryPage() {
       const currentZoom = (mapInstanceRef.current as unknown as { getZoom: () => number }).getZoom()
       ;(mapInstanceRef.current as unknown as { setZoom: (z: number) => void }).setZoom(currentZoom - 1)
     }
+  }
+
+  // 現在地を取得
+  const getCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError('お使いのブラウザでは位置情報がサポートされていません')
+      return
+    }
+
+    setIsGettingLocation(true)
+    setLocationError(null)
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords
+        setCurrentLocation({ lat: latitude, lng: longitude })
+        setIsGettingLocation(false)
+        
+        // マップがあれば現在地に移動
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.setView([latitude, longitude], 15)
+        }
+      },
+      (error) => {
+        setIsGettingLocation(false)
+        switch (error.code) {
+          case error.PERMISSION_DENIED:
+            setLocationError('位置情報の使用が許可されていません')
+            break
+          case error.POSITION_UNAVAILABLE:
+            setLocationError('現在地を取得できませんでした')
+            break
+          case error.TIMEOUT:
+            setLocationError('現在地の取得がタイムアウトしました')
+            break
+          default:
+            setLocationError('現在地の取得に失敗しました')
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0
+      }
+    )
+  }
+
+  // カスタムマーカーをlocalStorageから読み込み
+  useEffect(() => {
+    const saved = localStorage.getItem('umaimo_custom_markers')
+    if (saved) {
+      try {
+        setCustomMarkers(JSON.parse(saved))
+      } catch (e) {
+        console.error('カスタムマーカーの読み込みに失敗:', e)
+      }
+    }
+  }, [])
+
+  // カスタムマーカーをlocalStorageに保存
+  useEffect(() => {
+    if (customMarkers.length > 0) {
+      localStorage.setItem('umaimo_custom_markers', JSON.stringify(customMarkers))
+    } else {
+      localStorage.removeItem('umaimo_custom_markers')
+    }
+  }, [customMarkers])
+
+  // 住所からジオコーディング（Nominatim API使用）
+  const geocodeAddress = async (address: string): Promise<{ lat: number; lng: number } | null> => {
+    try {
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}&limit=1&countrycodes=jp`,
+        { headers: { 'Accept-Language': 'ja' } }
+      )
+      const data = await response.json()
+      if (data && data.length > 0) {
+        return {
+          lat: parseFloat(data[0].lat),
+          lng: parseFloat(data[0].lon)
+        }
+      }
+      return null
+    } catch (error) {
+      console.error('ジオコーディングエラー:', error)
+      return null
+    }
+  }
+
+  // カスタムマーカーを追加
+  const addCustomMarker = async () => {
+    let lat: number
+    let lng: number
+
+    if (pendingMarkerLocation) {
+      // 地図クリックで場所を指定した場合
+      lat = pendingMarkerLocation.lat
+      lng = pendingMarkerLocation.lng
+    } else if (customMarkerForm.address) {
+      // 住所入力の場合
+      setIsGeocodingAddress(true)
+      const coords = await geocodeAddress(customMarkerForm.address)
+      setIsGeocodingAddress(false)
+      
+      if (!coords) {
+        alert('住所から位置を取得できませんでした。住所を確認してください。')
+        return
+      }
+      lat = coords.lat
+      lng = coords.lng
+    } else {
+      alert('住所を入力するか、地図上でクリックして場所を指定してください。')
+      return
+    }
+
+    if (!customMarkerForm.name.trim()) {
+      alert('マーカー名を入力してください。')
+      return
+    }
+
+    const newMarker: CustomMarkerData = {
+      id: Date.now().toString(),
+      name: customMarkerForm.name.trim(),
+      emoji: customMarkerForm.emoji,
+      lat,
+      lng,
+      address: customMarkerForm.address || undefined,
+      color: customMarkerForm.color
+    }
+
+    setCustomMarkers(prev => [...prev, newMarker])
+    setShowCustomMarkerModal(false)
+    setPendingMarkerLocation(null)
+    setCustomMarkerForm({ name: '', emoji: '🏢', address: '', color: '#6366f1' })
+    setIsAddingMarkerByClick(false)
+
+    // マップがあれば新しいマーカーの位置に移動
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.setView([lat, lng], 15)
+    }
+  }
+
+  // カスタムマーカーを削除
+  const deleteCustomMarker = (id: string) => {
+    setCustomMarkers(prev => prev.filter(m => m.id !== id))
   }
 
   // マップデータを取得
@@ -977,6 +1159,13 @@ export default function HistoryPage() {
           autoPan: false
         })
       
+      // ダブルクリックでフォーカス
+      leafletMarker.on('dblclick', () => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.setView([marker.lat, marker.lng], 17)
+        }
+      })
+      
       // マーカーをrefに保存（後でアイコン更新・フィルタ用）
       markersRef.current.push({
         marker: leafletMarker,
@@ -1007,6 +1196,17 @@ export default function HistoryPage() {
 
     mapInstanceRef.current = map
 
+    // 地図クリックでカスタムマーカー追加
+    map.on('click', (e: { latlng: { lat: number; lng: number } }) => {
+      // isAddingMarkerByClickモードの時のみ
+      // Note: この時点でのisAddingMarkerByClickはクロージャでキャプチャされるため、
+      // 外部でチェックする必要がある（windowオブジェクトを使用）
+      if ((window as unknown as { __isAddingMarkerByClick?: boolean }).__isAddingMarkerByClick) {
+        setPendingMarkerLocation({ lat: e.latlng.lat, lng: e.latlng.lng })
+        setShowCustomMarkerModal(true)
+      }
+    })
+
     return () => {
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove()
@@ -1015,6 +1215,183 @@ export default function HistoryPage() {
       markersRef.current = []
     }
   }, [activeTab, mapData])
+
+  // 現在地マーカーを追加・更新
+  useEffect(() => {
+    if (!window.L || !mapInstanceRef.current || !currentLocation) return
+
+    // 既存の現在地マーカーを削除
+    if (currentLocationMarkerRef.current) {
+      currentLocationMarkerRef.current.remove()
+      currentLocationMarkerRef.current = null
+    }
+
+    // 現在地マーカーを作成（青い円とパルスアニメーション）
+    const currentLocationIcon = L.divIcon({
+      className: 'current-location-marker',
+      html: `
+        <div style="position: relative; width: 40px; height: 40px;">
+          <div style="
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 20px;
+            height: 20px;
+            background: #3b82f6;
+            border: 3px solid white;
+            border-radius: 50%;
+            box-shadow: 0 2px 8px rgba(59, 130, 246, 0.5);
+            z-index: 2;
+          "></div>
+          <div style="
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 40px;
+            height: 40px;
+            background: rgba(59, 130, 246, 0.3);
+            border-radius: 50%;
+            animation: pulse 2s ease-in-out infinite;
+          "></div>
+        </div>
+        <style>
+          @keyframes pulse {
+            0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1.5); opacity: 0; }
+          }
+        </style>
+      `,
+      iconSize: [40, 40],
+      iconAnchor: [20, 20]
+    })
+
+    const marker = L.marker([currentLocation.lat, currentLocation.lng], { 
+      icon: currentLocationIcon,
+      zIndexOffset: 2000  // 前面に表示
+    })
+      .addTo(mapInstanceRef.current)
+      .bindPopup(`
+        <div style="text-align: center; padding: 8px;">
+          <div style="font-size: 1.2rem; margin-bottom: 4px;">📍</div>
+          <div style="font-weight: bold; color: #3b82f6;">現在地</div>
+        </div>
+      `, { maxWidth: 150 })
+      .on('dblclick', () => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.setView([currentLocation.lat, currentLocation.lng], 17)
+        }
+      })
+
+    currentLocationMarkerRef.current = marker
+
+    return () => {
+      if (currentLocationMarkerRef.current) {
+        currentLocationMarkerRef.current.remove()
+        currentLocationMarkerRef.current = null
+      }
+    }
+  }, [currentLocation, mapData])
+
+  // isAddingMarkerByClickの状態をwindowオブジェクトに同期
+  useEffect(() => {
+    (window as unknown as { __isAddingMarkerByClick?: boolean }).__isAddingMarkerByClick = isAddingMarkerByClick
+    return undefined
+  }, [isAddingMarkerByClick])
+
+  // カスタムマーカーを地図上に表示
+  useEffect(() => {
+    if (!window.L || !mapInstanceRef.current) {
+      return undefined
+    }
+
+    // 既存のカスタムマーカーを削除
+    customMarkersRef.current.forEach((m) => {
+      m.remove()
+    })
+    customMarkersRef.current = []
+
+    // カスタムマーカーを追加
+    if (customMarkers && Array.isArray(customMarkers)) {
+      for (const cm of customMarkers) {
+        const icon = L.divIcon({
+          className: 'custom-place-marker',
+          html: `
+            <div style="
+              position: relative;
+              width: 36px;
+              height: 36px;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+            ">
+              <div style="
+                width: 36px;
+                height: 36px;
+                background: ${cm.color};
+                border: 3px solid white;
+                border-radius: 50%;
+                box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 18px;
+              ">${cm.emoji}</div>
+            </div>
+          `,
+          iconSize: [36, 36],
+          iconAnchor: [18, 18]
+        })
+
+        const marker = L.marker([cm.lat, cm.lng], { 
+          icon,
+          zIndexOffset: 1000  // 前面に表示（現在地より少し後ろ）
+        })
+          .addTo(mapInstanceRef.current!)
+          .bindPopup(`
+            <div style="text-align: center; padding: 8px; min-width: 120px;">
+              <div style="font-size: 1.5rem; margin-bottom: 4px;">${cm.emoji}</div>
+              <div style="font-weight: bold; color: ${cm.color}; margin-bottom: 4px;">${cm.name}</div>
+              ${cm.address ? `<div style="font-size: 0.75rem; color: #6b7280; margin-bottom: 8px;">${cm.address}</div>` : ''}
+              <button 
+                onclick="window.__deleteCustomMarker && window.__deleteCustomMarker('${cm.id}')"
+                style="
+                  padding: 4px 12px;
+                  background: #fee2e2;
+                  color: #dc2626;
+                  border: 1px solid #fecaca;
+                  border-radius: 4px;
+                  cursor: pointer;
+                  font-size: 0.75rem;
+                  font-weight: bold;
+                "
+              >削除</button>
+            </div>
+          `, { maxWidth: 200 })
+
+        // ダブルクリックでフォーカス
+        marker.on('dblclick', () => {
+          if (mapInstanceRef.current) {
+            mapInstanceRef.current.setView([cm.lat, cm.lng], 17)
+          }
+        })
+
+        customMarkersRef.current.push(marker)
+      }
+    }
+
+    // 削除関数をwindowに公開
+    (window as unknown as { __deleteCustomMarker?: (id: string) => void }).__deleteCustomMarker = deleteCustomMarker
+
+    return () => {
+      customMarkersRef.current.forEach(marker => {
+        marker.remove()
+      })
+      customMarkersRef.current = []
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customMarkers, mapData])
 
   // サムネイル表示モードまたはサイズ変更時にマーカーアイコンを更新（地図は再初期化しない）
   useEffect(() => {
@@ -1272,10 +1649,12 @@ export default function HistoryPage() {
           maxWidth: '1200px',
           margin: '0 auto 20px',
           display: 'flex',
-          gap: '8px',
+          gap: '6px',
           background: 'rgba(255,255,255,0.3)',
           padding: '8px',
-          borderRadius: '12px'
+          borderRadius: '12px',
+          overflowX: 'auto',
+          WebkitOverflowScrolling: 'touch'
         }}
       >
         {[
@@ -1290,8 +1669,9 @@ export default function HistoryPage() {
             className="history-tab-btn"
             onClick={() => setActiveTab(tab.key as 'report' | 'history' | 'analysis' | 'search-history' | 'genres')}
             style={{
-              flex: 1,
-              padding: '16px',
+              flex: '1 0 auto',
+              minWidth: 'fit-content',
+              padding: '10px 8px',
               border: 'none',
               borderRadius: '8px',
               cursor: 'pointer',
@@ -1300,7 +1680,8 @@ export default function HistoryPage() {
                 : 'white',
               color: activeTab === tab.key ? 'white' : '#78350f',
               fontWeight: 'bold',
-              fontSize: '1rem',
+              fontSize: '0.75rem',
+              whiteSpace: 'nowrap',
               transition: 'all 0.2s',
               boxShadow: activeTab === tab.key
                 ? '0 4px 12px rgba(245, 158, 11, 0.4)'
@@ -1308,7 +1689,7 @@ export default function HistoryPage() {
             }}
           >
             <div>{tab.label}</div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.8, marginTop: '4px' }}>{tab.desc}</div>
+            <div style={{ fontSize: '0.65rem', opacity: 0.8, marginTop: '2px' }}>{tab.desc}</div>
           </button>
         ))}
       </div>
@@ -1484,6 +1865,117 @@ export default function HistoryPage() {
                   >
                     🔄 <span className="btn-text">リセット</span>
                   </button>
+                  {/* 現在地ボタン */}
+                  <button
+                    type="button"
+                    className="map-btn map-ctrl-btn"
+                    onClick={getCurrentLocation}
+                    disabled={isGettingLocation}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: locationError 
+                        ? '1px solid #ef4444' 
+                        : currentLocation 
+                          ? '1px solid #3b82f6' 
+                          : '1px solid #d1d5db',
+                      background: locationError 
+                        ? '#fef2f2' 
+                        : currentLocation 
+                          ? '#dbeafe' 
+                          : 'white',
+                      color: locationError 
+                        ? '#dc2626' 
+                        : currentLocation 
+                          ? '#1d4ed8' 
+                          : '#374151',
+                      cursor: isGettingLocation ? 'wait' : 'pointer',
+                      fontSize: '0.75rem',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      whiteSpace: 'nowrap',
+                      opacity: isGettingLocation ? 0.7 : 1
+                    }}
+                    title={locationError || '現在地を表示'}
+                  >
+                    {isGettingLocation ? '⏳' : locationError ? '⚠️' : '📍'} <span className="btn-text">{isGettingLocation ? '取得中...' : '現在地'}</span>
+                  </button>
+                  {/* カスタムマーカー追加ボタン */}
+                  <button
+                    type="button"
+                    className="map-btn map-ctrl-btn"
+                    onClick={() => {
+                      if (isAddingMarkerByClick) {
+                        // クリックモードを解除
+                        setIsAddingMarkerByClick(false)
+                      } else {
+                        // 住所入力モーダルを開く（地図クリックモードではなく）
+                        setPendingMarkerLocation(null)
+                        setShowCustomMarkerModal(true)
+                      }
+                    }}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: isAddingMarkerByClick ? '1px solid #f59e0b' : '1px solid #10b981',
+                      background: isAddingMarkerByClick ? '#fef3c7' : '#d1fae5',
+                      color: isAddingMarkerByClick ? '#b45309' : '#059669',
+                      cursor: 'pointer',
+                      fontSize: '0.75rem',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      whiteSpace: 'nowrap'
+                    }}
+                    title={isAddingMarkerByClick ? 'クリックモードを解除' : '職場などの地点を追加'}
+                  >
+                    📌 <span className="btn-text">{isAddingMarkerByClick ? '解除' : '地点追加'}</span>
+                  </button>
+                  {/* 登録地点プルダウン */}
+                  {(customMarkers.length > 0 || currentLocation) && (
+                    <select
+                      className="map-ctrl-select"
+                      value=""
+                      onChange={(e) => {
+                        const value = e.target.value
+                        if (!value || !mapInstanceRef.current) return
+                        
+                        if (value === '__current__' && currentLocation) {
+                          mapInstanceRef.current.setView([currentLocation.lat, currentLocation.lng], 16)
+                        } else {
+                          const marker = customMarkers.find(m => m.id === value)
+                          if (marker) {
+                            mapInstanceRef.current.setView([marker.lat, marker.lng], 16)
+                          }
+                        }
+                      }}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #6366f1',
+                        background: '#eef2ff',
+                        color: '#4f46e5',
+                        cursor: 'pointer',
+                        fontSize: '0.75rem',
+                        fontWeight: 'bold',
+                        minWidth: '100px',
+                        maxWidth: '150px'
+                      }}
+                    >
+                      <option value="">📍 地点へ移動</option>
+                      {currentLocation && (
+                        <option value="__current__">📍 現在地</option>
+                      )}
+                      {customMarkers.map(marker => (
+                        <option key={marker.id} value={marker.id}>
+                          {marker.emoji} {marker.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {/* エクスパンドボタン */}
                   <button
                     type="button"
@@ -1576,7 +2068,8 @@ export default function HistoryPage() {
                     borderRadius: '12px',
                     overflow: 'hidden',
                     border: '2px solid #e5e7eb',
-                    transition: 'height 0.3s ease'
+                    transition: 'height 0.3s ease',
+                    touchAction: 'none'  // スマホで地図操作時に画面スクロールを防止
                   }}
                 />
               </>
@@ -2982,6 +3475,352 @@ export default function HistoryPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* カスタムマーカー追加モーダル */}
+      {showCustomMarkerModal && (
+        <div
+          className="modal-overlay"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0,0,0,0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '20px'
+          }}
+          onClick={() => {
+            setShowCustomMarkerModal(false)
+            setPendingMarkerLocation(null)
+            setIsAddingMarkerByClick(false)
+          }}
+        >
+          <div
+            className="modal-content"
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              padding: '24px',
+              maxWidth: '400px',
+              width: '100%',
+              maxHeight: '90vh',
+              overflow: 'auto'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: '0 0 20px', color: '#1f2937', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              📌 地点を追加
+            </h3>
+
+            {/* マーカー名 */}
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.875rem', fontWeight: 'bold', color: '#374151' }}>
+                地点名 *
+              </label>
+              <input
+                type="text"
+                value={customMarkerForm.name}
+                onChange={(e) => setCustomMarkerForm(prev => ({ ...prev, name: e.target.value }))}
+                placeholder="例: 職場、自宅、よく行くカフェ"
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #d1d5db',
+                  fontSize: '1rem',
+                  boxSizing: 'border-box'
+                }}
+              />
+            </div>
+
+            {/* 絵文字選択 */}
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.875rem', fontWeight: 'bold', color: '#374151' }}>
+                アイコン
+              </label>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {['🏢', '🏠', '☕', '🏫', '🏥', '🏪', '🚉', '🎯', '⭐', '❤️'].map(emoji => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => setCustomMarkerForm(prev => ({ ...prev, emoji }))}
+                    style={{
+                      width: '40px',
+                      height: '40px',
+                      borderRadius: '8px',
+                      border: customMarkerForm.emoji === emoji ? '2px solid #6366f1' : '1px solid #d1d5db',
+                      background: customMarkerForm.emoji === emoji ? '#eef2ff' : 'white',
+                      fontSize: '1.2rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 色選択 */}
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.875rem', fontWeight: 'bold', color: '#374151' }}>
+                マーカー色
+              </label>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ef4444', '#06b6d4'].map(color => (
+                  <button
+                    key={color}
+                    type="button"
+                    onClick={() => setCustomMarkerForm(prev => ({ ...prev, color }))}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
+                      border: customMarkerForm.color === color ? '3px solid #1f2937' : '2px solid white',
+                      background: color,
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* 住所入力 or 地図クリック */}
+            <div style={{ marginBottom: '20px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontSize: '0.875rem', fontWeight: 'bold', color: '#374151' }}>
+                場所 {pendingMarkerLocation ? '(地図で指定済み)' : '*'}
+              </label>
+              
+              {pendingMarkerLocation ? (
+                <div style={{
+                  padding: '12px',
+                  background: '#f0fdf4',
+                  borderRadius: '8px',
+                  border: '1px solid #86efac',
+                  marginBottom: '8px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#166534' }}>
+                    <span>✅</span>
+                    <span>地図上でクリックした位置を使用します</span>
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '4px' }}>
+                    緯度: {pendingMarkerLocation.lat.toFixed(6)}, 経度: {pendingMarkerLocation.lng.toFixed(6)}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingMarkerLocation(null)}
+                    style={{
+                      marginTop: '8px',
+                      padding: '4px 12px',
+                      background: '#fee2e2',
+                      color: '#dc2626',
+                      border: '1px solid #fecaca',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      fontSize: '0.75rem'
+                    }}
+                  >
+                    位置をクリア
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={customMarkerForm.address}
+                    onChange={(e) => setCustomMarkerForm(prev => ({ ...prev, address: e.target.value }))}
+                    placeholder="例: 東京都渋谷区渋谷1-1-1"
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      fontSize: '1rem',
+                      marginBottom: '8px',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCustomMarkerModal(false)
+                      setIsAddingMarkerByClick(true)
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '10px',
+                      background: '#fef3c7',
+                      color: '#b45309',
+                      border: '1px solid #fcd34d',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontSize: '0.875rem',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    🗺️ 地図をクリックして指定
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* ボタン */}
+            <div style={{ display: 'flex', gap: '12px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCustomMarkerModal(false)
+                  setPendingMarkerLocation(null)
+                  setIsAddingMarkerByClick(false)
+                }}
+                style={{
+                  flex: 1,
+                  padding: '12px',
+                  background: '#f3f4f6',
+                  color: '#374151',
+                  border: '1px solid #d1d5db',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontSize: '1rem',
+                  fontWeight: 'bold'
+                }}
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={addCustomMarker}
+                disabled={isGeocodingAddress || (!pendingMarkerLocation && !customMarkerForm.address) || !customMarkerForm.name.trim()}
+                style={{
+                  flex: 1,
+                  padding: '12px',
+                  background: isGeocodingAddress ? '#9ca3af' : '#10b981',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: isGeocodingAddress ? 'wait' : 'pointer',
+                  fontSize: '1rem',
+                  fontWeight: 'bold',
+                  opacity: (!pendingMarkerLocation && !customMarkerForm.address) || !customMarkerForm.name.trim() ? 0.5 : 1
+                }}
+              >
+                {isGeocodingAddress ? '検索中...' : '追加'}
+              </button>
+            </div>
+
+            {/* 登録済みカスタムマーカー一覧 */}
+            {customMarkers.length > 0 && (
+              <div style={{ marginTop: '24px', borderTop: '1px solid #e5e7eb', paddingTop: '16px' }}>
+                <h4 style={{ margin: '0 0 12px', fontSize: '0.875rem', color: '#6b7280' }}>登録済みの地点</h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {customMarkers.map(cm => (
+                    <div
+                      key={cm.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '8px 12px',
+                        background: '#f9fafb',
+                        borderRadius: '8px',
+                        border: '1px solid #e5e7eb'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{
+                          width: '28px',
+                          height: '28px',
+                          background: cm.color,
+                          borderRadius: '50%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '14px'
+                        }}>
+                          {cm.emoji}
+                        </span>
+                        <span style={{ fontWeight: 'bold', color: '#374151' }}>{cm.name}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => deleteCustomMarker(cm.id)}
+                        style={{
+                          padding: '4px 8px',
+                          background: '#fee2e2',
+                          color: '#dc2626',
+                          border: 'none',
+                          borderRadius: '4px',
+                          cursor: 'pointer',
+                          fontSize: '0.75rem'
+                        }}
+                      >
+                        削除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 地図クリックモード表示 */}
+      {isAddingMarkerByClick && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '80px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+            color: 'white',
+            padding: '10px 16px',
+            borderRadius: '12px',
+            boxShadow: '0 4px 16px rgba(217, 119, 6, 0.4)',
+            zIndex: 999,
+            fontWeight: 'bold',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            maxWidth: 'calc(100vw - 32px)',
+            fontSize: '0.9rem'
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            📍 タップで地点追加
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsAddingMarkerByClick(false)}
+            style={{
+              padding: '6px 14px',
+              background: 'rgba(255,255,255,0.95)',
+              color: '#b45309',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '0.8rem',
+              fontWeight: 'bold',
+              whiteSpace: 'nowrap',
+              boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+            }}
+          >
+            ✕ 解除
+          </button>
         </div>
       )}
 
