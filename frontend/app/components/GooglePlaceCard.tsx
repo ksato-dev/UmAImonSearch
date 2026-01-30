@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 
 interface GooglePlace {
   id: string
@@ -16,11 +16,15 @@ interface GooglePlace {
   rating?: number
   userRatingCount?: number
   priceLevel?: string
+  primaryType?: string
+  primaryTypeDisplayName?: {
+    text: string
+  }
   types?: string[]
   photos?: Array<{
     name: string
-    widthPx: number
-    heightPx: number
+    widthPx?: number
+    heightPx?: number
     url?: string  // バックエンドで生成された画像URL
   }>
   currentOpeningHours?: {
@@ -48,12 +52,66 @@ interface GooglePlaceCardProps {
   centerLng?: number
   videos?: YouTubeVideo[]
   onVideoClick?: (videos: YouTubeVideo[], placeName: string) => void
-  onPhotoClick?: (photos: string[], placeName: string, initialIndex: number) => void
+  onPhotoClick?: (photos: string[], placeName: string, initialIndex: number, placeId: string) => void
   onFocusMap?: (lat: number, lng: number) => void
+  isSaved?: boolean
+  onSave?: (place: GooglePlace, isSaved: boolean, selectedPhotoUrl?: string) => void
+  selectedPhotoIndex?: number  // 親コンポーネントから選択された写真インデックス
 }
 
-export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, videos, onVideoClick, onPhotoClick, onFocusMap }: GooglePlaceCardProps) {
-  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0)
+export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, videos, onVideoClick, onPhotoClick, onFocusMap, isSaved = false, onSave, selectedPhotoIndex }: GooglePlaceCardProps) {
+  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(selectedPhotoIndex ?? 0)
+  const [localSaved, setLocalSaved] = useState(isSaved)
+  const [isSaving, setIsSaving] = useState(false)
+
+  // isSaved propが変更されたら同期
+  useEffect(() => {
+    setLocalSaved(isSaved)
+  }, [isSaved])
+
+  // selectedPhotoIndex propが変更されたら同期
+  useEffect(() => {
+    if (selectedPhotoIndex !== undefined) {
+      setCurrentPhotoIndex(selectedPhotoIndex)
+    }
+  }, [selectedPhotoIndex])
+
+  // 全ての写真URLを取得（バックエンドで生成されたURLを優先）
+  const photoUrls = place.photos?.map(photo => {
+    // バックエンドで生成されたURLがあればそれを使用
+    if (photo.url) return photo.url
+    // フォールバック: apiKeyがあれば自分で生成
+    if (apiKey) return `https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=800&key=${apiKey}`
+    return ''
+  }).filter(url => url !== '') || []
+
+  // 保存/解除ボタンのハンドラー
+  const handleSaveClick = async () => {
+    if (!onSave || isSaving) return
+    
+    setIsSaving(true)
+    const newSavedState = !localSaved
+    // 現在表示中の写真URLを取得
+    const selectedPhotoUrl = photoUrls[currentPhotoIndex] || photoUrls[0] || undefined
+    
+    // 楽観的UI更新
+    setLocalSaved(newSavedState)
+    
+    try {
+      await onSave(place, newSavedState, selectedPhotoUrl)
+    } catch (error) {
+      // エラー時は状態を戻す
+      setLocalSaved(!newSavedState)
+      console.error('保存エラー:', error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+  
+  // スワイプ用の状態
+  const touchStartX = useRef<number | null>(null)
+  const touchEndX = useRef<number | null>(null)
+  const minSwipeDistance = 50 // スワイプと判定する最小距離
 
   const getPriceLevelText = (level?: string): { symbol: string; label: string } => {
     switch (level) {
@@ -69,15 +127,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
         return { symbol: '', label: '' }
     }
   }
-
-  // 全ての写真URLを取得（バックエンドで生成されたURLを優先）
-  const photoUrls = place.photos?.map(photo => {
-    // バックエンドで生成されたURLがあればそれを使用
-    if (photo.url) return photo.url
-    // フォールバック: apiKeyがあれば自分で生成
-    if (apiKey) return `https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=800&key=${apiKey}`
-    return ''
-  }).filter(url => url !== '') || []
 
   // 距離を計算（Haversine formula）
   const calculateDistance = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
@@ -190,12 +239,40 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
   }, [hasVideos, hasPhotos, userSelected])
 
   // 写真の前後ナビゲーション
-  const nextPhoto = () => {
+  const nextPhoto = useCallback(() => {
     setCurrentPhotoIndex((prev) => (prev + 1) % photoUrls.length)
-  }
-  const prevPhoto = () => {
+  }, [photoUrls.length])
+  
+  const prevPhoto = useCallback(() => {
     setCurrentPhotoIndex((prev) => (prev - 1 + photoUrls.length) % photoUrls.length)
-  }
+  }, [photoUrls.length])
+
+  // スワイプハンドラー
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0].clientX
+    touchEndX.current = null
+  }, [])
+
+  const handleTouchMove = useCallback((e: React.TouchEvent) => {
+    touchEndX.current = e.touches[0].clientX
+  }, [])
+
+  const handleTouchEnd = useCallback(() => {
+    if (touchStartX.current === null || touchEndX.current === null) return
+    
+    const distance = touchStartX.current - touchEndX.current
+    const isLeftSwipe = distance > minSwipeDistance
+    const isRightSwipe = distance < -minSwipeDistance
+    
+    if (isLeftSwipe && photoUrls.length > 1) {
+      nextPhoto()
+    } else if (isRightSwipe && photoUrls.length > 1) {
+      prevPhoto()
+    }
+    
+    touchStartX.current = null
+    touchEndX.current = null
+  }, [photoUrls.length, nextPhoto, prevPhoto])
 
   // 現在のメディアを表示すべきか
   const showVideo = mediaMode === 'video' && hasVideos
@@ -231,10 +308,15 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
 
           {/* 写真表示 */}
           {showPhoto && (
-            <div className="photo-gallery">
+            <div 
+              className="photo-gallery"
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+            >
               <button
                 type="button"
-                onClick={() => onPhotoClick?.(photoUrls, place.displayName.text, currentPhotoIndex)}
+                onClick={() => onPhotoClick?.(photoUrls, place.displayName.text, currentPhotoIndex, place.id)}
                 className="media-thumbnail-btn"
               >
                 <img
@@ -242,16 +324,11 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
                   alt=""
                   className="media-thumbnail-img"
                 />
-                <div className="media-play-overlay photo">
-                  <div className="media-play-icon photo">
-                    <span>🔍</span>
-                  </div>
-                </div>
                 <div className="media-count-badge">
                   📷 {currentPhotoIndex + 1} / {photoUrls.length}
                 </div>
               </button>
-              {/* 写真ナビゲーション */}
+              {/* 写真ナビゲーション（PC用、スマホでは非表示） */}
               {photoUrls.length > 1 && (
                 <>
                   <button
@@ -270,6 +347,15 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
                   >
                     ▶
                   </button>
+                  {/* スワイプインジケーター（スマホ用） */}
+                  <div className="swipe-indicator">
+                    {photoUrls.map((_, idx) => (
+                      <span 
+                        key={idx} 
+                        className={`swipe-dot ${idx === currentPhotoIndex ? 'active' : ''}`}
+                      />
+                    ))}
+                  </div>
                 </>
               )}
             </div>
@@ -298,56 +384,36 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
       )}
       
       <div className="shop-info">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-          <h3 style={{ margin: 0 }}>{place.displayName.text}</h3>
-          <span style={{ background: '#4285f4', color: 'white', padding: '2px 8px', borderRadius: '4px', fontSize: '0.75rem' }}>
+        <div className="shop-header">
+          <h3 className="shop-title">{place.displayName.text}</h3>
+          <span className="google-badge">
             Google
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px', flexWrap: 'wrap' }}>
+        <div className="shop-meta">
           {place.rating && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#ffa000' }}>
+            <div className="rating-badge">
+              <span className="rating-value">
                 ⭐ {place.rating.toFixed(1)}
               </span>
-              <span style={{ fontSize: '0.9rem', color: '#666' }}>
+              <span className="rating-count">
                 ({place.userRatingCount?.toLocaleString()}件)
               </span>
             </div>
           )}
           
           {distance !== null && (
-            <div style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '4px',
-              padding: '4px 10px',
-              background: '#e0f2fe',
-              borderRadius: '12px',
-              fontSize: '0.9rem',
-              fontWeight: '600',
-              color: '#0369a1'
-            }}>
+            <div className="distance-badge">
               <span>📍</span>
               <span>{formatDistance(distance)}</span>
             </div>
           )}
           
           {place.priceLevel && getPriceLevelText(place.priceLevel).symbol && (
-            <div style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '4px',
-              padding: '4px 10px',
-              background: '#dcfce7',
-              borderRadius: '12px',
-              fontSize: '0.9rem',
-              fontWeight: '600',
-              color: '#16a34a'
-            }}>
+            <div className="price-badge">
               <span>{getPriceLevelText(place.priceLevel).symbol}</span>
-              <span style={{ fontSize: '0.8rem', color: '#22c55e' }}>{getPriceLevelText(place.priceLevel).label}</span>
+              <span className="price-label">{getPriceLevelText(place.priceLevel).label}</span>
             </div>
           )}
         </div>
@@ -355,20 +421,20 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
         <div className="shop-detail">
           <div className="shop-detail-item">
             <span className="shop-detail-label">📍 住所:</span>
-            <span>{place.formattedAddress}</span>
+            <span className="shop-detail-value">{place.formattedAddress}</span>
           </div>
 
           {place.nationalPhoneNumber && (
             <div className="shop-detail-item">
               <span className="shop-detail-label">📞 電話:</span>
-              <span>{place.nationalPhoneNumber}</span>
+              <span className="shop-detail-value">{place.nationalPhoneNumber}</span>
             </div>
           )}
 
           {place.currentOpeningHours && (
             <div className="shop-detail-item">
               <span className="shop-detail-label">🕐 営業状況:</span>
-              <span style={{ color: place.currentOpeningHours.openNow ? '#4caf50' : '#f44336', fontWeight: 'bold' }}>
+              <span className={`status-badge ${place.currentOpeningHours.openNow ? 'open' : 'closed'}`}>
                 {place.currentOpeningHours.openNow ? '営業中' : '営業時間外'}
               </span>
             </div>
@@ -376,25 +442,34 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
         </div>
 
         {place.currentOpeningHours?.weekdayDescriptions && (
-          <details style={{ marginTop: '12px', fontSize: '0.9rem' }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#555' }}>営業時間</summary>
-            <div style={{ marginTop: '8px', paddingLeft: '12px' }}>
+          <details className="hours-details">
+            <summary>営業時間</summary>
+            <div className="hours-list">
               {place.currentOpeningHours.weekdayDescriptions.map((desc, idx) => (
-                <div key={idx} style={{ marginBottom: '4px', color: '#666' }}>{desc}</div>
+                <div key={idx}>{desc}</div>
               ))}
             </div>
           </details>
         )}
 
-        <div style={{ display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+        <div className="shop-actions">
+          {onSave && (
+            <button
+              type="button"
+              onClick={handleSaveClick}
+              disabled={isSaving}
+              className={`shop-link save-btn ${localSaved ? 'saved' : ''}`}
+            >
+              {isSaving ? '...' : localSaved ? '💖 保存済み' : '🤍 保存する'}
+            </button>
+          )}
           {onFocusMap && (
             <button
               type="button"
               onClick={() => onFocusMap(place.location.latitude, place.location.longitude)}
-              className="shop-link"
-              style={{ background: '#f59e0b', border: 'none', cursor: 'pointer' }}
+              className="shop-link map-btn"
             >
-              🗺️ 周辺の地図を見る
+              🗺️ 地図を見る
             </button>
           )}
           {place.googleMapsUri && (
@@ -402,10 +477,9 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
               href={place.googleMapsUri}
               target="_blank"
               rel="noopener noreferrer"
-              className="shop-link"
-              style={{ background: '#4285f4' }}
+              className="shop-link google-btn"
             >
-              Google マップで見る →
+              Google マップ →
             </a>
           )}
           {showWebsite && (
@@ -413,8 +487,7 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
               href={place.websiteUri}
               target="_blank"
               rel="noopener noreferrer"
-              className="shop-link"
-              style={{ background: '#34a853' }}
+              className="shop-link website-btn"
             >
               ウェブサイト →
             </a>
@@ -468,6 +541,7 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           font-weight: 600;
           color: #666;
           transition: all 0.2s;
+          -webkit-tap-highlight-color: transparent;
         }
 
         .toggle-btn:hover {
@@ -490,6 +564,7 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           position: relative;
           border-radius: 10px;
           overflow: hidden;
+          -webkit-tap-highlight-color: transparent;
         }
 
         .media-thumbnail-btn:hover .media-play-overlay {
@@ -521,10 +596,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           transition: background 0.2s;
         }
 
-        .media-play-overlay.photo {
-          background: rgba(0,0,0,0.2);
-        }
-
         .media-play-icon {
           width: 56px;
           height: 56px;
@@ -541,16 +612,6 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           color: white;
           font-size: 22px;
           margin-left: 4px;
-        }
-
-        .media-play-icon.photo {
-          background: rgba(255,255,255,0.9);
-          width: 50px;
-          height: 50px;
-        }
-
-        .media-play-icon.photo span {
-          font-size: 24px;
         }
 
         .media-count-badge {
@@ -588,6 +649,7 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           box-shadow: 0 2px 8px rgba(0,0,0,0.2);
           transition: all 0.2s;
           z-index: 10;
+          -webkit-tap-highlight-color: transparent;
         }
 
         .photo-nav-btn:hover {
@@ -603,13 +665,376 @@ export default function GooglePlaceCard({ place, apiKey, centerLat, centerLng, v
           right: 8px;
         }
 
+        /* スワイプインジケーター */
+        .swipe-indicator {
+          display: none;
+          position: absolute;
+          bottom: 10px;
+          right: 10px;
+          gap: 4px;
+          z-index: 10;
+        }
+
+        .swipe-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: rgba(255,255,255,0.5);
+          transition: all 0.2s;
+        }
+
+        .swipe-dot.active {
+          width: 16px;
+          border-radius: 3px;
+          background: white;
+        }
+
+        /* タブレット用 */
+        @media (max-width: 1024px) {
+          .google-place-card.has-media {
+            grid-template-columns: 250px 1fr;
+            gap: 16px;
+          }
+        }
+
+        /* スマホ用 */
         @media (max-width: 768px) {
+          .google-place-card {
+            padding: 14px;
+            border-radius: 10px;
+          }
+
           .google-place-card.has-media {
             grid-template-columns: 1fr;
+            gap: 12px;
+          }
+
+          .media-thumbnail-btn {
+            height: 200px;
+          }
+
+          .media-play-icon {
+            width: 48px;
+            height: 48px;
+          }
+
+          .media-play-icon.video span {
+            font-size: 18px;
+          }
+
+          .media-count-badge {
+            font-size: 11px;
+            padding: 5px 10px;
+          }
+
+          .toggle-btn {
+            padding: 8px 10px;
+            font-size: 0.8rem;
+          }
+
+          /* スマホではナビボタン非表示、スワイプインジケーター表示 */
+          .photo-nav-btn {
+            display: none;
+          }
+
+          .swipe-indicator {
+            display: flex;
+          }
+
+          .photo-gallery {
+            touch-action: pan-y pinch-zoom;
+          }
+        }
+
+        /* 小さいスマホ用 */
+        @media (max-width: 480px) {
+          .google-place-card {
+            padding: 12px;
           }
 
           .media-thumbnail-btn {
             height: 180px;
+          }
+
+          .media-play-icon {
+            width: 42px;
+            height: 42px;
+          }
+
+          .media-play-icon.video span {
+            font-size: 16px;
+          }
+
+          .toggle-btn {
+            padding: 6px 8px;
+            font-size: 0.75rem;
+          }
+        }
+
+        /* shop-info 内のスタイル */
+        .shop-header {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-bottom: 8px;
+          flex-wrap: wrap;
+        }
+
+        .shop-title {
+          margin: 0;
+          font-size: 1.3rem;
+          color: #333;
+        }
+
+        .google-badge {
+          background: #4285f4;
+          color: white;
+          padding: 2px 8px;
+          border-radius: 4px;
+          font-size: 0.75rem;
+          flex-shrink: 0;
+        }
+
+        .shop-meta {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin-bottom: 12px;
+          flex-wrap: wrap;
+        }
+
+        .rating-badge {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+
+        .rating-value {
+          font-size: 1.1rem;
+          font-weight: bold;
+          color: #ffa000;
+        }
+
+        .rating-count {
+          font-size: 0.85rem;
+          color: #666;
+        }
+
+        .distance-badge {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          padding: 4px 10px;
+          background: #e0f2fe;
+          border-radius: 12px;
+          font-size: 0.85rem;
+          font-weight: 600;
+          color: #0369a1;
+        }
+
+        .price-badge {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          padding: 4px 10px;
+          background: #dcfce7;
+          border-radius: 12px;
+          font-size: 0.85rem;
+          font-weight: 600;
+          color: #16a34a;
+        }
+
+        .price-label {
+          font-size: 0.75rem;
+          color: #22c55e;
+        }
+
+        .shop-detail-value {
+          word-break: break-word;
+        }
+
+        .status-badge {
+          font-weight: bold;
+        }
+
+        .status-badge.open {
+          color: #4caf50;
+        }
+
+        .status-badge.closed {
+          color: #f44336;
+        }
+
+        .hours-details {
+          margin-top: 12px;
+          font-size: 0.9rem;
+        }
+
+        .hours-details summary {
+          cursor: pointer;
+          font-weight: 600;
+          color: #555;
+        }
+
+        .hours-list {
+          margin-top: 8px;
+          padding-left: 12px;
+          color: #666;
+        }
+
+        .hours-list > div {
+          margin-bottom: 4px;
+        }
+
+        .shop-actions {
+          display: flex;
+          gap: 8px;
+          margin-top: 12px;
+          flex-wrap: wrap;
+        }
+
+        .shop-link {
+          display: inline-block;
+          padding: 10px 16px;
+          color: white;
+          text-decoration: none;
+          border-radius: 6px;
+          font-weight: 600;
+          font-size: 0.9rem;
+          transition: all 0.3s;
+          -webkit-tap-highlight-color: transparent;
+          text-align: center;
+        }
+
+        .map-btn {
+          background: #f59e0b;
+          border: none;
+          cursor: pointer;
+        }
+
+        .google-btn {
+          background: #4285f4;
+        }
+
+        .website-btn {
+          background: #34a853;
+        }
+
+        .save-btn {
+          background: #f3f4f6;
+          color: #374151;
+          border: 2px solid #e5e7eb;
+          transition: all 0.2s;
+        }
+
+        .save-btn:hover:not(:disabled) {
+          background: #fef2f2;
+          border-color: #fca5a5;
+          color: #dc2626;
+        }
+
+        .save-btn.saved {
+          background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%);
+          border-color: #f87171;
+          color: #dc2626;
+        }
+
+        .save-btn.saved:hover:not(:disabled) {
+          background: #fef2f2;
+          border-color: #fca5a5;
+        }
+
+        .save-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+
+        /* タッチデバイス用 */
+        @media (hover: none) {
+          .google-place-card:hover {
+            transform: none;
+          }
+
+          .media-thumbnail-btn:hover .media-play-overlay {
+            background: rgba(0,0,0,0.3);
+          }
+
+          .media-thumbnail-btn:hover .media-play-icon {
+            transform: none;
+          }
+
+          .toggle-btn:hover {
+            background: transparent;
+          }
+
+          .photo-nav-btn:hover {
+            transform: translateY(-50%);
+          }
+        }
+
+        /* スマホ用追加スタイル */
+        @media (max-width: 768px) {
+          .shop-title {
+            font-size: 1.1rem;
+          }
+
+          .shop-meta {
+            gap: 8px;
+          }
+
+          .rating-value {
+            font-size: 1rem;
+          }
+
+          .rating-count {
+            font-size: 0.8rem;
+          }
+
+          .distance-badge,
+          .price-badge {
+            padding: 3px 8px;
+            font-size: 0.8rem;
+          }
+
+          .hours-details {
+            font-size: 0.85rem;
+          }
+
+          .shop-actions {
+            flex-direction: column;
+            gap: 8px;
+          }
+
+          .shop-link {
+            width: 100%;
+            padding: 12px 16px;
+            font-size: 0.85rem;
+          }
+        }
+
+        /* 小さいスマホ用 */
+        @media (max-width: 480px) {
+          .shop-title {
+            font-size: 1rem;
+          }
+
+          .shop-meta {
+            gap: 6px;
+          }
+
+          .rating-value {
+            font-size: 0.95rem;
+          }
+
+          .distance-badge,
+          .price-badge {
+            padding: 2px 6px;
+            font-size: 0.75rem;
+          }
+
+          .shop-link {
+            padding: 10px 14px;
+            font-size: 0.8rem;
           }
         }
       `}</style>

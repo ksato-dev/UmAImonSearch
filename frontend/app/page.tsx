@@ -2,12 +2,18 @@
 
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { isLoggedIn } from './lib/config'
 
 export default function Home() {
   const router = useRouter()
 
   useEffect(() => {
-    router.replace('/gourmet')
+    // ログイン済みの場合はグルメ画面へ、未ログインの場合はログイン画面へ
+    if (isLoggedIn()) {
+      router.replace('/gourmet')
+    } else {
+      router.replace('/login')
+    }
   }, [router])
 
   return (
@@ -16,7 +22,7 @@ export default function Home() {
       alignItems: 'center',
       justifyContent: 'center',
       height: '100vh',
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+      background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)'
     }}>
       <div style={{
         color: 'white',

@@ -356,6 +356,18 @@ func handleGoogleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 写真URLを生成
+	if googleClient != nil {
+		for i := range result.Places {
+			place := &result.Places[i]
+			for j := range place.Photos {
+				if place.Photos[j].Name != "" && place.Photos[j].URL == "" {
+					place.Photos[j].URL = googleClient.GetPhotoURL(place.Photos[j].Name, 800)
+				}
+			}
+		}
+	}
+
 	json.NewEncoder(w).Encode(result)
 }
 

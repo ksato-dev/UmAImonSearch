@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { getApiUrl } from '../lib/config'
 
 interface TreeNode {
   name: string
@@ -270,7 +271,7 @@ export default function TreeEditorPage() {
   const [depthMax, setDepthMax] = useState(999)
   const [treeMaxDepth, setTreeMaxDepth] = useState(1)
 
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
+  const API_URL = getApiUrl()
 
   // ツリーデータを取得
   const fetchTree = useCallback(async () => {
@@ -722,6 +723,7 @@ export default function TreeEditorPage() {
           font-weight: 600;
           cursor: pointer;
           transition: all 0.3s;
+          -webkit-tap-highlight-color: transparent;
         }
 
         .btn:disabled {
@@ -765,6 +767,7 @@ export default function TreeEditorPage() {
           background: #fafafa;
           border-radius: 12px;
           border: 1px solid #e5e5e5;
+          -webkit-overflow-scrolling: touch;
         }
 
         .empty-state {
@@ -794,6 +797,8 @@ export default function TreeEditorPage() {
           justify-content: space-between;
           align-items: center;
           margin-bottom: 16px;
+          flex-wrap: wrap;
+          gap: 12px;
         }
 
         .text-export-header h3 {
@@ -814,6 +819,7 @@ export default function TreeEditorPage() {
           align-items: center;
           gap: 12px;
           margin-bottom: 12px;
+          flex-wrap: wrap;
         }
 
         .depth-input-group label {
@@ -828,7 +834,7 @@ export default function TreeEditorPage() {
           border-radius: 6px;
           background: #1e1e2e;
           color: #cdd6f4;
-          font-size: 1rem;
+          font-size: 16px;
           text-align: center;
         }
 
@@ -863,6 +869,7 @@ export default function TreeEditorPage() {
         .depth-presets {
           display: flex;
           gap: 8px;
+          flex-wrap: wrap;
         }
 
         .preset-btn {
@@ -874,6 +881,7 @@ export default function TreeEditorPage() {
           font-size: 0.8rem;
           cursor: pointer;
           transition: all 0.2s;
+          -webkit-tap-highlight-color: transparent;
         }
 
         .preset-btn:hover {
@@ -894,6 +902,7 @@ export default function TreeEditorPage() {
           margin: 0;
           max-height: 400px;
           overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
         }
 
         .btn-success {
@@ -928,6 +937,152 @@ export default function TreeEditorPage() {
           font-size: 0.9rem;
           color: #555;
           padding: 4px 0;
+        }
+
+        /* タブレット用 */
+        @media (max-width: 1024px) {
+          .editor-section {
+            padding: 20px;
+          }
+          
+          .toolbar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 12px;
+          }
+          
+          .toolbar-left, .toolbar-right {
+            justify-content: center;
+          }
+        }
+
+        /* スマホ用 */
+        @media (max-width: 768px) {
+          .editor-section {
+            padding: 14px;
+            border-radius: 12px;
+          }
+          
+          .toolbar {
+            gap: 10px;
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+          }
+          
+          .toolbar-left, .toolbar-right {
+            width: 100%;
+            gap: 8px;
+          }
+          
+          .btn {
+            padding: 10px 12px;
+            font-size: 0.8rem;
+            flex: 1;
+            min-width: 0;
+          }
+          
+          .tree-container {
+            min-height: 300px;
+            max-height: 50vh;
+            padding: 10px;
+            border-radius: 10px;
+          }
+          
+          .text-export-section {
+            padding: 14px;
+            border-radius: 10px;
+          }
+          
+          .text-export-header {
+            flex-direction: column;
+            align-items: flex-start;
+          }
+          
+          .text-export-header .btn {
+            width: 100%;
+          }
+          
+          .depth-controls {
+            padding: 12px;
+          }
+          
+          .depth-input-group {
+            gap: 8px;
+          }
+          
+          .depth-input {
+            width: 60px;
+            padding: 8px;
+          }
+          
+          .depth-presets {
+            width: 100%;
+            justify-content: flex-start;
+          }
+          
+          .preset-btn {
+            flex: 1;
+            text-align: center;
+            padding: 8px 6px;
+          }
+          
+          .text-preview {
+            padding: 14px;
+            font-size: 0.8rem;
+            max-height: 300px;
+          }
+          
+          .help-section {
+            padding: 14px;
+          }
+          
+          .help-section ul {
+            grid-template-columns: 1fr;
+            gap: 6px;
+          }
+          
+          .help-section li {
+            font-size: 0.85rem;
+          }
+        }
+
+        /* 小さいスマホ用 */
+        @media (max-width: 480px) {
+          .editor-section {
+            padding: 10px;
+          }
+          
+          .btn {
+            padding: 8px 10px;
+            font-size: 0.75rem;
+          }
+          
+          .toolbar-left {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+          }
+          
+          .toolbar-right {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+          }
+          
+          .unsaved-indicator {
+            grid-column: 1 / -1;
+            text-align: center;
+            font-size: 0.8rem;
+          }
+        }
+
+        /* タッチデバイス用 */
+        @media (hover: none) {
+          .btn-primary:hover:not(:disabled),
+          .btn-secondary:hover:not(:disabled),
+          .preset-btn:hover {
+            transform: none;
+          }
         }
       `}</style>
 
@@ -965,6 +1120,7 @@ export default function TreeEditorPage() {
           border-radius: 4px;
           transition: background 0.2s;
           flex-shrink: 0;
+          -webkit-tap-highlight-color: transparent;
         }
 
         .expand-btn:hover {
@@ -978,6 +1134,8 @@ export default function TreeEditorPage() {
           color: #333;
           cursor: text;
           border-radius: 4px;
+          word-break: break-word;
+          min-width: 0;
         }
 
         .node-name:hover {
@@ -987,11 +1145,12 @@ export default function TreeEditorPage() {
         .node-input {
           flex: 1;
           padding: 6px 10px;
-          font-size: 0.95rem;
+          font-size: 16px;
           border: 2px solid #667eea;
           border-radius: 6px;
           outline: none;
           background: white;
+          min-width: 0;
         }
 
         .node-actions {
@@ -999,6 +1158,7 @@ export default function TreeEditorPage() {
           gap: 4px;
           opacity: 0;
           transition: opacity 0.2s;
+          flex-shrink: 0;
         }
 
         .node-row:hover .node-actions {
@@ -1013,6 +1173,7 @@ export default function TreeEditorPage() {
           padding: 4px 8px;
           border-radius: 4px;
           transition: background 0.2s;
+          -webkit-tap-highlight-color: transparent;
         }
 
         .action-btn:hover {
@@ -1039,6 +1200,87 @@ export default function TreeEditorPage() {
           border-left: 2px solid #e5e5e5;
           margin-left: 12px;
           padding-left: 8px;
+        }
+
+        /* スマホ用 */
+        @media (max-width: 768px) {
+          .tree-node {
+            margin-left: 0 !important;
+          }
+          
+          .node-row {
+            padding: 10px;
+            flex-wrap: wrap;
+          }
+          
+          .node-name {
+            font-size: 0.9rem;
+            padding: 4px 6px;
+          }
+          
+          .node-input {
+            font-size: 16px;
+            padding: 8px;
+          }
+          
+          .node-actions {
+            opacity: 1;
+            gap: 2px;
+          }
+          
+          .action-btn {
+            padding: 6px;
+            font-size: 16px;
+          }
+          
+          .children {
+            margin-left: 8px;
+            padding-left: 6px;
+          }
+          
+          .expand-btn {
+            width: 32px;
+            height: 32px;
+            font-size: 12px;
+          }
+        }
+
+        /* 小さいスマホ用 */
+        @media (max-width: 480px) {
+          .node-row {
+            padding: 8px;
+          }
+          
+          .node-name {
+            font-size: 0.85rem;
+          }
+          
+          .action-btn {
+            padding: 5px;
+            font-size: 14px;
+          }
+          
+          .children {
+            margin-left: 6px;
+            padding-left: 4px;
+          }
+        }
+
+        /* タッチデバイス用 */
+        @media (hover: none) {
+          .node-actions {
+            opacity: 1;
+          }
+          
+          .action-btn:hover,
+          .expand-btn:hover,
+          .node-name:hover {
+            background: transparent;
+          }
+          
+          .action-btn:active {
+            background: #f0f0f0;
+          }
         }
       `}</style>
     </div>

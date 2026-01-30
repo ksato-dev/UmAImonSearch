@@ -1,8 +1,17 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import GooglePlaceCard from '../components/GooglePlaceCard'
 import '../globals.css'
+import { getApiUrl, apiFetch } from '../lib/config'
+
+// Live2D コンポーネント（SSR無効）
+const Live2DCharacter = dynamic(
+  () => import('../components/Live2DCharacter'),
+  { ssr: false }
+)
 
 // Leaflet型宣言
 declare global {
@@ -24,6 +33,15 @@ declare namespace L {
     setView: (center: [number, number], zoom: number) => Map
     fitBounds: (bounds: LatLngBounds, options?: Record<string, unknown>) => Map
     remove: () => void
+    on: (event: string, handler: () => void) => Map
+    closePopup: () => Map
+    invalidateSize: () => Map
+    getCenter: () => LatLng
+    getZoom: () => number
+  }
+  interface LatLng {
+    lat: number
+    lng: number
   }
   interface TileLayer {
     addTo: (map: Map) => TileLayer
@@ -34,6 +52,7 @@ declare namespace L {
     openPopup: () => Marker
     closePopup: () => Marker
     on: (event: string, handler: () => void) => Marker
+    setIcon: (icon: Icon) => Marker
   }
   interface Icon {}
   interface LatLngBounds {}
@@ -45,6 +64,14 @@ const leafletStyles = `
     width: 100%;
     height: 100%;
     border-radius: 12px;
+  }
+  .leaflet-control-attribution {
+    font-size: 9px !important;
+    background: rgba(255,255,255,0.6) !important;
+    padding: 2px 5px !important;
+  }
+  .leaflet-control-attribution a {
+    color: #666 !important;
   }
   .custom-marker {
     background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
@@ -84,6 +111,15 @@ const leafletStyles = `
     box-shadow: 0 1px 4px rgba(0,0,0,0.2);
     white-space: nowrap;
   }
+  @media (max-width: 768px) {
+    .leaflet-control-attribution {
+      font-size: 8px !important;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
 `
 
 // スピナーアニメーション用のスタイル
@@ -117,18 +153,83 @@ const spinnerStyle = `
     }
   }
   
-  /* スマホ版: スクロール可能 */
+  /* スマホ版: スクロール可能 & レイアウト改善 */
   @media (max-width: 768px) {
     .mood-panel-container {
       overflow: auto !important;
       -webkit-overflow-scrolling: touch;
+      min-height: 320px !important;
     }
     .mood-panel-inner {
-      width: 700px !important;
-      height: 550px !important;
+      width: 600px !important;
+      height: 400px !important;
+      min-height: 350px !important;
     }
     .scroll-hint {
       display: block !important;
+    }
+    
+    /* モーダル全体 */
+    .mood-modal {
+      padding: 8px !important;
+    }
+    .mood-modal-content {
+      padding: 14px !important;
+      border-radius: 14px !important;
+      max-height: 92vh !important;
+    }
+    .mood-modal-title {
+      font-size: 1.1rem !important;
+    }
+    .mood-modal-close {
+      font-size: 24px !important;
+    }
+    
+    /* フッターボタン */
+    .mood-footer-btns {
+      flex-direction: column !important;
+      gap: 8px !important;
+    }
+    .mood-footer-btns > div {
+      width: 100% !important;
+      display: grid !important;
+      grid-template-columns: 1fr 1fr !important;
+      gap: 8px !important;
+    }
+    .mood-footer-btns .mood-search-btn {
+      grid-column: 1 / -1 !important;
+    }
+    .mood-btn {
+      padding: 12px 14px !important;
+      font-size: 0.85rem !important;
+    }
+    .mood-search-btn {
+      padding: 14px 20px !important;
+      font-size: 1rem !important;
+    }
+    
+    /* 選択状態エリア */
+    .mood-selected-area {
+      flex-direction: column !important;
+      gap: 8px !important;
+    }
+    .mood-selected-area > div {
+      min-width: 100% !important;
+    }
+  }
+  
+  /* 小さいスマホ用 */
+  @media (max-width: 480px) {
+    .mood-panel-inner {
+      width: 500px !important;
+      height: 350px !important;
+    }
+    .mood-modal-content {
+      padding: 10px !important;
+    }
+    .mood-btn {
+      padding: 10px 12px !important;
+      font-size: 0.8rem !important;
     }
   }
 `
@@ -162,23 +263,28 @@ interface GooglePlace {
     latitude: number
     longitude: number
   }
-  rating: number
-  userRatingCount: number
-  primaryType: string
-  primaryTypeDisplayName: {
+  rating?: number
+  userRatingCount?: number
+  priceLevel?: string
+  primaryType?: string
+  primaryTypeDisplayName?: {
     text: string
   }
-  types: string[]
+  types?: string[]
   photos?: Array<{
     name: string
+    widthPx?: number
+    heightPx?: number
+    url?: string
   }>
   currentOpeningHours?: {
     openNow: boolean
-    weekdayDescriptions: string[]
+    weekdayDescriptions?: string[]
   }
   internationalPhoneNumber?: string
+  nationalPhoneNumber?: string
   websiteUri?: string
-  googleMapsUri: string
+  googleMapsUri?: string
 }
 
 interface YouTubeVideo {
@@ -210,9 +316,23 @@ interface PhotoModalState {
   photos: string[]
   currentIndex: number
   placeName: string
+  placeId: string  // どのカードの写真か追跡するため
 }
 
 export default function GourmetSearch() {
+  const router = useRouter()
+  const [isAuthChecking, setIsAuthChecking] = useState(true)
+  
+  // 認証チェック - 未ログインの場合はログインページへリダイレクト
+  useEffect(() => {
+    const user = localStorage.getItem('umaimo_user')
+    if (!user) {
+      router.replace('/login')
+    } else {
+      setIsAuthChecking(false)
+    }
+  }, [router])
+  
   // 検索モード: 'current' = 現在地付近, 'address' = 住所入力
   const [searchMode, setSearchMode] = useState<'current' | 'address'>('current')
   const [address, setAddress] = useState('')
@@ -243,17 +363,23 @@ export default function GourmetSearch() {
   const [error, setError] = useState<string | null>(null)
   const [loadingProgress, setLoadingProgress] = useState(0)
   const [loadingStep, setLoadingStep] = useState('')
+  const [loadingStepIndex, setLoadingStepIndex] = useState(0)
   const [recommendedPlaces, setRecommendedPlaces] = useState<RecommendedPlace[]>([])
   const [recommendationAnalysis, setRecommendationAnalysis] = useState<string>('')
+  const [aiSearchQuery, setAiSearchQuery] = useState<string>('') // AIが生成した検索クエリ
   const [lastMoodPath, setLastMoodPath] = useState<string[]>([])  // 前回の検索気分
   const [lastFreewords, setLastFreewords] = useState<string[]>([])  // 前回のフリーワード
   const [showMap, setShowMap] = useState(true)
   const [selectedPlaceIndex, setSelectedPlaceIndex] = useState<number | null>(null)
   const [showBackToMapButton, setShowBackToMapButton] = useState(false)
+  const [isMapExpanded, setIsMapExpanded] = useState(false)
+  const [showThumbnailMarkers, setShowThumbnailMarkers] = useState(false)
+  const [thumbnailSize, setThumbnailSize] = useState<'small' | 'medium' | 'large'>('medium')
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapSectionRef = useRef<HTMLDivElement>(null)
   const mapInstanceRef = useRef<L.Map | null>(null)
   const mapBoundsRef = useRef<L.LatLngBounds | null>(null)
+  const mapMarkersRef = useRef<{ marker: L.Marker; photoUrl: string; index: number }[]>([])
   
   // 詳細設定
   interface SearchSettings {
@@ -267,6 +393,27 @@ export default function GourmetSearch() {
     confidenceThreshold: 70
   })
   const [showSettingsModal, setShowSettingsModal] = useState(false)
+
+  // 嗜好分析関連
+  interface UserPreference {
+    preferenceSummary?: string
+    favoriteCuisines?: string[]
+    tasteScores?: {
+      spicy: number
+      sweet: number
+      salty: number
+      rich: number
+      light: number
+    }
+    insights?: string[]
+    recommendations?: string[]
+    analysisCount: number
+  }
+  const [userPreference, setUserPreference] = useState<UserPreference | null>(null)
+  const [preferenceLoading, setPreferenceLoading] = useState(false)
+
+  // 保存済み店舗ID
+  const [savedPlaceIds, setSavedPlaceIds] = useState<Set<string>>(new Set())
 
   // 動画モーダル
   const [videoModal, setVideoModal] = useState<VideoModalState>({
@@ -312,39 +459,144 @@ export default function GourmetSearch() {
     isOpen: false,
     photos: [],
     currentIndex: 0,
-    placeName: ''
+    placeName: '',
+    placeId: ''
   })
 
+  // 各カードの選択された写真インデックスを保持
+  const [selectedPhotoIndices, setSelectedPhotoIndices] = useState<Map<string, number>>(new Map())
+
   // 写真モーダルを開く
-  const openPhotoModal = (photos: string[], placeName: string, initialIndex: number = 0) => {
+  const openPhotoModal = (photos: string[], placeName: string, initialIndex: number = 0, placeId: string = '') => {
     setPhotoModal({
       isOpen: true,
       photos,
       currentIndex: initialIndex,
-      placeName
+      placeName,
+      placeId
     })
   }
 
-  // 写真モーダルを閉じる
+  // 写真モーダルを閉じる（選択されたインデックスを保存）
   const closePhotoModal = () => {
+    if (photoModal.placeId) {
+      setSelectedPhotoIndices(prev => {
+        const newMap = new Map(prev)
+        newMap.set(photoModal.placeId, photoModal.currentIndex)
+        return newMap
+      })
+    }
     setPhotoModal(prev => ({ ...prev, isOpen: false }))
   }
 
   // 前の写真へ
-  const prevPhoto = () => {
+  const prevPhoto = useCallback(() => {
     setPhotoModal(prev => ({
       ...prev,
       currentIndex: prev.currentIndex > 0 ? prev.currentIndex - 1 : prev.photos.length - 1
     }))
-  }
+  }, [])
 
   // 次の写真へ
-  const nextPhoto = () => {
+  const nextPhoto = useCallback(() => {
     setPhotoModal(prev => ({
       ...prev,
       currentIndex: prev.currentIndex < prev.photos.length - 1 ? prev.currentIndex + 1 : 0
     }))
-  }
+  }, [])
+
+  // 写真モーダルのスワイプ用
+  const photoModalTouchStartX = useRef<number | null>(null)
+  const photoModalTouchEndX = useRef<number | null>(null)
+  const minSwipeDistance = 50
+
+  const handlePhotoModalTouchStart = useCallback((e: React.TouchEvent) => {
+    photoModalTouchStartX.current = e.touches[0].clientX
+    photoModalTouchEndX.current = null
+  }, [])
+
+  const handlePhotoModalTouchMove = useCallback((e: React.TouchEvent) => {
+    photoModalTouchEndX.current = e.touches[0].clientX
+  }, [])
+
+  const handlePhotoModalTouchEnd = useCallback(() => {
+    if (photoModalTouchStartX.current === null || photoModalTouchEndX.current === null) return
+    
+    const distance = photoModalTouchStartX.current - photoModalTouchEndX.current
+    const isLeftSwipe = distance > minSwipeDistance
+    const isRightSwipe = distance < -minSwipeDistance
+    
+    if (isLeftSwipe) {
+      nextPhoto()
+    } else if (isRightSwipe) {
+      prevPhoto()
+    }
+    
+    photoModalTouchStartX.current = null
+    photoModalTouchEndX.current = null
+  }, [nextPhoto, prevPhoto])
+
+  // 保存済み店舗IDを取得
+  const fetchSavedPlaceIds = useCallback(async () => {
+    try {
+      const response = await apiFetch('/api/saved-places/ids')
+      const data = await response.json()
+      if (data.placeIds) {
+        setSavedPlaceIds(new Set(data.placeIds))
+      }
+    } catch (error) {
+      console.error('保存済み店舗の取得エラー:', error)
+    }
+  }, [])
+
+  // 店舗を保存/解除
+  const handleSavePlace = useCallback(async (place: GooglePlace, shouldSave: boolean, selectedPhotoUrl?: string) => {
+    if (shouldSave) {
+      // 保存（選択された写真があればそれを、なければ最初の写真を使用）
+      const photoUrl = selectedPhotoUrl || place.photos?.[0]?.url || ''
+      const response = await apiFetch('/api/saved-places/save', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          placeId: place.id,
+          placeName: place.displayName.text,
+          placeAddress: place.formattedAddress,
+          placeRating: place.rating,
+          placeReviewCount: place.userRatingCount,
+          placeType: place.types?.[0],
+          placeLat: place.location.latitude,
+          placeLng: place.location.longitude,
+          placePhone: place.internationalPhoneNumber,
+          placeWebsite: place.websiteUri,
+          placeGoogleMapsUri: place.googleMapsUri,
+          photoUrl
+        })
+      })
+      
+      if (!response.ok) {
+        throw new Error('保存に失敗しました')
+      }
+      
+      setSavedPlaceIds(prev => new Set([...prev, place.id]))
+    } else {
+      // 解除
+      const response = await apiFetch(`/api/saved-places/delete?placeId=${encodeURIComponent(place.id)}`, {
+        method: 'DELETE',
+      })
+      
+      if (!response.ok) {
+        throw new Error('削除に失敗しました')
+      }
+      
+      setSavedPlaceIds(prev => {
+        const next = new Set(prev)
+        next.delete(place.id)
+        return next
+      })
+    }
+  }, [])
 
   // 擬似乱数生成器
   const seededRandom = useCallback((seed: number) => {
@@ -525,6 +777,198 @@ export default function GourmetSearch() {
     animationRef.current = requestAnimationFrame(updatePhysics)
   }, [checkOverlap])
 
+  // 嗜好データを取得
+  const fetchPreference = useCallback(async () => {
+    try {
+      setPreferenceLoading(true)
+      const response = await apiFetch(`${getApiUrl()}/api/preference`)
+      if (!response.ok) return
+      const data = await response.json()
+      console.log('🧠 嗜好データAPIレスポンス:', data)
+      if (data.analyzed && data.preference) {
+        console.log('🧠 設定するuserPreference:', data.preference)
+        setUserPreference(data.preference)
+      }
+    } catch (err) {
+      console.error('嗜好データ取得エラー:', err)
+    } finally {
+      setPreferenceLoading(false)
+    }
+  }, [])
+
+  // 嗜好データを初期ロード
+  useEffect(() => {
+    fetchPreference()
+  }, [fetchPreference])
+
+  // 保存済み店舗IDを初期ロード
+  useEffect(() => {
+    fetchSavedPlaceIds()
+  }, [fetchSavedPlaceIds])
+
+  // 検索履歴を保存する
+  const saveSearchHistory = async (params: {
+    moodPath: string[]
+    freewords: string[]
+    aiSearchQuery: string
+    searchAddress: string
+    searchLat?: number
+    searchLng?: number
+    resultCount: number
+  }) => {
+    try {
+      await apiFetch('/api/search-history/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params)
+      })
+      console.log('📝 検索履歴を保存しました')
+    } catch (err) {
+      console.error('検索履歴保存エラー:', err)
+    }
+  }
+
+  // 自分の好みから検索を実行（直接検索）
+  const handlePreferenceSearch = async () => {
+    console.log('🧠 handlePreferenceSearch開始')
+    console.log('userPreference:', userPreference)
+    
+    if (!userPreference) {
+      console.log('userPreferenceがnull')
+      return
+    }
+    
+    // 場所のチェック
+    console.log('searchMode:', searchMode, 'lat:', lat, 'lng:', lng, 'address:', address)
+    if (searchMode === 'current' && (!lat || !lng)) {
+      setError('現在地を取得してください')
+      return
+    }
+    if (searchMode === 'address' && !address) {
+      setError('住所を入力してください')
+      return
+    }
+    
+    // 好みの料理ジャンルを検索条件に設定（AIがinsights/recommendationsを使ってクエリ生成）
+    const moodPath: string[] = []
+    
+    // 好みの料理ジャンルがあれば使用（AIへのヒントとして）
+    if (userPreference.favoriteCuisines && userPreference.favoriteCuisines.length > 0) {
+      moodPath.push(...userPreference.favoriteCuisines.slice(0, 3))
+    }
+    
+    // moodPathが空でもOK - AIがinsightsとrecommendationsからクエリを生成する
+    console.log('🧠 好みから検索:')
+    console.log('  - moodPath:', moodPath)
+    console.log('  - insights:', userPreference.insights)
+    console.log('  - recommendations:', userPreference.recommendations)
+    console.log('  → バックエンドのAIがこれらを総合してクエリを生成します')
+    
+    // 検索条件を設定
+    setSelectedPath(moodPath)
+    setAddedFreewords([])
+    setError(null)
+    
+    // 直接検索を実行
+    setLoading(true)
+    setShowMoodSearch(false)
+    setRecommendedPlaces([])
+    setRecommendationAnalysis('')
+    setAiSearchQuery('')
+    setLoadingProgress(0)
+    setLoadingStep('好みのプロファイルで検索中')
+    setLoadingStepIndex(1)
+
+    const progressSteps = [
+      { progress: 10, step: '好みの条件を設定' },
+      { progress: 25, step: '周辺の店舗を検索' },
+      { progress: 45, step: 'AIが店舗を分析' },
+      { progress: 65, step: 'おすすめ店舗を選定' },
+      { progress: 85, step: '動画・画像を取得' },
+    ]
+    let stepIndex = 0
+    const progressInterval = setInterval(() => {
+      if (stepIndex < progressSteps.length) {
+        setLoadingProgress(progressSteps[stepIndex].progress)
+        setLoadingStep(progressSteps[stepIndex].step)
+        setLoadingStepIndex(stepIndex + 1)
+        stepIndex++
+      }
+    }, 1200)
+
+    try {
+      const requestBody = {
+        moodPath,
+        lat: lat ? parseFloat(lat) : 0,
+        lng: lng ? parseFloat(lng) : 0,
+        address: address || '',
+        count: searchSettings.searchCount,
+        confidenceThreshold: searchSettings.confidenceThreshold,
+        enableVideoSearch: searchSettings.enableVideoSearch,
+        insights: userPreference.insights || [],
+        recommendations: userPreference.recommendations || []
+      }
+
+      console.log('🧠 好みから検索API呼び出し:', requestBody)
+
+      const response = await apiFetch(`${getApiUrl()}/api/gourmet/search-by-mood-path`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(requestBody)
+      })
+
+      clearInterval(progressInterval)
+      setLoadingProgress(95)
+      setLoadingStep('結果を整理中...')
+
+      const data = await response.json()
+      console.log('🧠 好みから検索APIレスポンス:', data)
+
+      if (!response.ok) {
+        throw new Error(data.error || '検索に失敗しました')
+      }
+
+      setLoadingProgress(100)
+      setLoadingStep('完了！')
+
+      // バックエンドは recommendedPlaces を返す
+      if (data.recommendedPlaces && data.recommendedPlaces.length > 0) {
+        console.log('🧠 検索結果:', data.recommendedPlaces.length, '件')
+        console.log('🧠 AIが生成したクエリ:', data.searchQuery)
+        setRecommendedPlaces(data.recommendedPlaces)
+        if (data.analysis) {
+          setRecommendationAnalysis(data.analysis)
+        }
+        if (data.searchQuery) {
+          setAiSearchQuery(data.searchQuery)
+        }
+        setShowMap(true)
+        
+        // 検索履歴を保存
+        saveSearchHistory({
+          moodPath: userPreference?.favoriteCuisines || [],
+          freewords: [],
+          aiSearchQuery: data.searchQuery || '',
+          searchAddress: address || '',
+          searchLat: lat ? parseFloat(lat) : undefined,
+          searchLng: lng ? parseFloat(lng) : undefined,
+          resultCount: data.recommendedPlaces.length
+        })
+      } else {
+        console.log('🧠 検索結果が空です:', data)
+        setError(data.analysis || '条件に合う店舗が見つかりませんでした')
+      }
+    } catch (err) {
+      clearInterval(progressInterval)
+      console.error('検索エラー:', err)
+      setError(err instanceof Error ? err.message : '検索に失敗しました')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   // パネル物理状態の初期化
   useEffect(() => {
     if (currentNodes.length === 0) {
@@ -598,6 +1042,7 @@ export default function GourmetSearch() {
           mapInstanceRef.current.remove()
           mapInstanceRef.current = null
         }
+        mapMarkersRef.current = []
 
         const L = window.L
 
@@ -643,7 +1088,7 @@ export default function GourmetSearch() {
           
           L.marker(currentLatLng, { icon: currentIcon })
             .addTo(map)
-            .bindPopup('<b>📍 現在地</b>')
+            .bindPopup('<b>📍 現在地</b>', { autoPan: false })
         }
 
         // 店舗マーカー
@@ -653,37 +1098,103 @@ export default function GourmetSearch() {
             const latlng: [number, number] = [place.location.latitude, place.location.longitude]
             bounds.push(latlng)
 
-            const markerIcon = L.divIcon({
-              className: 'custom-marker',
-              html: `<div style="
-                width: 28px; 
-                height: 28px; 
-                background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); 
-                border: 3px solid white; 
-                border-radius: 50%; 
-                box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                color: white;
-                font-weight: bold;
-                font-size: 12px;
-              ">${index + 1}</div>`,
-              iconSize: [34, 34],
-              iconAnchor: [17, 17]
-            })
+            // サムネイル画像URLを取得
+            const photoUrl = place.photos?.[0]?.url || ''
 
+            // サムネイルサイズの設定
+            const thumbSizeConfig = {
+              small: { size: 36, badge: 14, fontSize: 8, iconSize: 42 },
+              medium: { size: 48, badge: 18, fontSize: 10, iconSize: 54 },
+              large: { size: 64, badge: 22, fontSize: 12, iconSize: 70 }
+            }
+            const sizeConfig = thumbSizeConfig[thumbnailSize]
+
+            // サムネイル表示モードか番号表示モードかでマーカーアイコンを変更
+            const markerIcon = showThumbnailMarkers && photoUrl
+              ? L.divIcon({
+                  className: 'custom-marker thumbnail-marker',
+                  html: `<div style="
+                    width: ${sizeConfig.size}px; 
+                    height: ${sizeConfig.size}px; 
+                    border: 3px solid white; 
+                    border-radius: 8px; 
+                    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                    overflow: hidden;
+                    position: relative;
+                    background: #f3f4f6;
+                  ">
+                    <img src="${photoUrl}" style="
+                      width: 100%; 
+                      height: 100%; 
+                      object-fit: cover;
+                    " onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+                    <div style="
+                      display: none;
+                      width: 100%;
+                      height: 100%;
+                      position: absolute;
+                      top: 0;
+                      left: 0;
+                      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+                      align-items: center;
+                      justify-content: center;
+                      color: white;
+                      font-weight: bold;
+                      font-size: 14px;
+                    ">${index + 1}</div>
+                    <div style="
+                      position: absolute;
+                      bottom: -2px;
+                      right: -2px;
+                      width: ${sizeConfig.badge}px;
+                      height: ${sizeConfig.badge}px;
+                      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+                      border: 2px solid white;
+                      border-radius: 50%;
+                      display: flex;
+                      align-items: center;
+                      justify-content: center;
+                      color: white;
+                      font-weight: bold;
+                      font-size: ${sizeConfig.fontSize}px;
+                    ">${index + 1}</div>
+                  </div>`,
+                  iconSize: [sizeConfig.iconSize, sizeConfig.iconSize],
+                  iconAnchor: [sizeConfig.iconSize / 2, sizeConfig.iconSize / 2]
+                })
+              : L.divIcon({
+                  className: 'custom-marker',
+                  html: `<div style="
+                    width: 28px; 
+                    height: 28px; 
+                    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); 
+                    border: 3px solid white; 
+                    border-radius: 50%; 
+                    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    color: white;
+                    font-weight: bold;
+                    font-size: 12px;
+                  ">${index + 1}</div>`,
+                  iconSize: [34, 34],
+                  iconAnchor: [17, 17]
+                })
+            
+            // タッチデバイス判定
+            const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0
+            
             let closeTimeout: ReturnType<typeof setTimeout> | null = null
             let isMouseOverMarker = false
             let isMouseOverBtnArea = false
             
             const scheduleClose = (delay: number) => {
-              // 既存のタイムアウトをクリア
+              if (isTouchDevice) return // タッチデバイスでは自動で閉じない
               if (closeTimeout) {
                 clearTimeout(closeTimeout)
               }
               closeTimeout = setTimeout(() => {
-                // マーカーにもボタン付近にもいなければ閉じる
                 if (!isMouseOverMarker && !isMouseOverBtnArea) {
                   marker.closePopup()
                 }
@@ -700,7 +1211,14 @@ export default function GourmetSearch() {
             const marker = L.marker(latlng, { icon: markerIcon })
               .addTo(map)
               .bindPopup(`
-                <div class="marker-popup" data-index="${index}" style="min-width: 180px;">
+                <div class="marker-popup" data-index="${index}" style="min-width: 200px;">
+                  ${photoUrl ? `
+                    <div style="margin: -10px -10px 10px -10px; border-radius: 8px 8px 0 0; overflow: hidden;">
+                      <img src="${photoUrl}" alt="${place.displayName.text}" 
+                           style="width: 100%; height: 100px; object-fit: cover; display: block;"
+                           onerror="this.parentElement.style.display='none'" />
+                    </div>
+                  ` : ''}
                   <b style="font-size: 14px; color: #1f2937;">${index + 1}. ${place.displayName.text}</b><br/>
                   <span style="font-size: 11px; color: #6b7280; line-height: 1.4; display: block; margin: 4px 0;">${place.formattedAddress}</span>
                   ${place.rating ? `<span style="font-size: 12px;">⭐ ${place.rating}</span>` : ''}
@@ -713,51 +1231,59 @@ export default function GourmetSearch() {
                     </button>` : ''}
                   </div>
                 </div>
-              `, { closeButton: true, autoClose: false, closeOnClick: false })
+              `, { closeButton: true, autoClose: !isTouchDevice, closeOnClick: false, autoPan: false })
             
-            // マウスオーバーで吹き出し表示
-            marker.on('mouseover', () => {
-              isMouseOverMarker = true
-              cancelClose()
-              marker.openPopup()
-            })
-            
-            // マウスアウトで遅延後に閉じる（ボタンへ移動する猶予）
-            marker.on('mouseout', () => {
-              isMouseOverMarker = false
-              scheduleClose(250)
-            })
-            
-            // 吹き出しが開いた時にボタン付近のホバー検知を追加
-            marker.on('popupopen', () => {
-              setTimeout(() => {
-                const btnArea = document.querySelector(`.popup-btn-area[data-btn-index="${index}"]`) as HTMLElement | null
-                
-                if (btnArea && !btnArea.dataset.hoverAttached) {
-                  btnArea.dataset.hoverAttached = 'true'
+            // PCのみ: マウスオーバーで吹き出し表示
+            if (!isTouchDevice) {
+              marker.on('mouseover', () => {
+                isMouseOverMarker = true
+                cancelClose()
+                marker.openPopup()
+              })
+              
+              marker.on('mouseout', () => {
+                isMouseOverMarker = false
+                scheduleClose(250)
+              })
+              
+              marker.on('popupopen', () => {
+                setTimeout(() => {
+                  const btnArea = document.querySelector(`.popup-btn-area[data-btn-index="${index}"]`) as HTMLElement | null
                   
-                  // ボタン付近にマウスが入ったら維持
-                  btnArea.addEventListener('mouseenter', () => {
-                    isMouseOverBtnArea = true
-                    cancelClose()
-                  })
-                  
-                  // ボタン付近からマウスが離れたら閉じる
-                  btnArea.addEventListener('mouseleave', () => {
-                    isMouseOverBtnArea = false
-                    scheduleClose(100)
-                  })
-                }
-              }, 10)
-            })
+                  if (btnArea && !btnArea.dataset.hoverAttached) {
+                    btnArea.dataset.hoverAttached = 'true'
+                    
+                    btnArea.addEventListener('mouseenter', () => {
+                      isMouseOverBtnArea = true
+                      cancelClose()
+                    })
+                    
+                    btnArea.addEventListener('mouseleave', () => {
+                      isMouseOverBtnArea = false
+                      scheduleClose(100)
+                    })
+                  }
+                }, 10)
+              })
+              
+              marker.on('popupclose', () => {
+                isMouseOverBtnArea = false
+                cancelClose()
+              })
+            }
+            // スマホ: クリック（タップ）でトグル（Leafletのデフォルト動作）
             
-            // 吹き出しが閉じた時にフラグをリセット
-            marker.on('popupclose', () => {
-              isMouseOverBtnArea = false
-              cancelClose()
-            })
+            // マーカーをrefに保存（後でアイコン更新用）
+            mapMarkersRef.current.push({ marker, photoUrl, index })
           }
         })
+
+        // スマホ: マップの空白部分をタップしたらポップアップを閉じる
+        if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+          map.on('click', () => {
+            map.closePopup()
+          })
+        }
 
         // 全マーカーが見えるように調整
         if (bounds.length > 0) {
@@ -779,6 +1305,95 @@ export default function GourmetSearch() {
       }
     }
   }, [recommendedPlaces, showMap, lat, lng])
+
+  // サムネイル表示モードまたはサイズ変更時にマーカーアイコンを更新（地図は再初期化しない）
+  useEffect(() => {
+    if (!window.L || mapMarkersRef.current.length === 0) return
+
+    const L = window.L
+    const thumbSizeConfig = {
+      small: { size: 36, badge: 14, fontSize: 8, iconSize: 42 },
+      medium: { size: 48, badge: 18, fontSize: 10, iconSize: 54 },
+      large: { size: 64, badge: 22, fontSize: 12, iconSize: 70 }
+    }
+    const sizeConfig = thumbSizeConfig[thumbnailSize]
+
+    mapMarkersRef.current.forEach(({ marker, photoUrl, index }) => {
+      const newIcon = showThumbnailMarkers && photoUrl
+        ? L.divIcon({
+            className: 'custom-marker thumbnail-marker',
+            html: `<div style="
+              width: ${sizeConfig.size}px; 
+              height: ${sizeConfig.size}px; 
+              border: 3px solid white; 
+              border-radius: 8px; 
+              box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+              overflow: hidden;
+              position: relative;
+              background: #f3f4f6;
+            ">
+              <img src="${photoUrl}" style="
+                width: 100%; 
+                height: 100%; 
+                object-fit: cover;
+              " onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+              <div style="
+                display: none;
+                width: 100%;
+                height: 100%;
+                position: absolute;
+                top: 0;
+                left: 0;
+                background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+                align-items: center;
+                justify-content: center;
+                color: white;
+                font-weight: bold;
+                font-size: 14px;
+              ">${index + 1}</div>
+              <div style="
+                position: absolute;
+                bottom: -2px;
+                right: -2px;
+                width: ${sizeConfig.badge}px;
+                height: ${sizeConfig.badge}px;
+                background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+                border: 2px solid white;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: white;
+                font-weight: bold;
+                font-size: ${sizeConfig.fontSize}px;
+              ">${index + 1}</div>
+            </div>`,
+            iconSize: [sizeConfig.iconSize, sizeConfig.iconSize],
+            iconAnchor: [sizeConfig.iconSize / 2, sizeConfig.iconSize / 2]
+          })
+        : L.divIcon({
+            className: 'custom-marker',
+            html: `<div style="
+              width: 28px; 
+              height: 28px; 
+              background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); 
+              border: 3px solid white; 
+              border-radius: 50%; 
+              box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              color: white;
+              font-weight: bold;
+              font-size: 12px;
+            ">${index + 1}</div>`,
+            iconSize: [34, 34],
+            iconAnchor: [17, 17]
+          })
+
+      marker.setIcon(newIcon)
+    })
+  }, [showThumbnailMarkers, thumbnailSize])
 
   // 地図を初期表示にリセット
   const resetMapView = useCallback(() => {
@@ -862,8 +1477,8 @@ export default function GourmetSearch() {
           
           // 逆ジオコーディングで住所を取得
           try {
-            const url = `http://localhost:8080/api/google/reverse-geocode?lat=${latValue}&lng=${lngValue}`
-            const response = await fetch(url)
+            const url = `${getApiUrl()}/api/google/reverse-geocode?lat=${latValue}&lng=${lngValue}`
+            const response = await apiFetch(url)
             if (response.ok) {
               const data = await response.json()
               const formattedAddress = formatAddress(data.address)
@@ -888,7 +1503,10 @@ export default function GourmetSearch() {
     setMoodTreeError(null)
     
     try {
-      const response = await fetch('http://localhost:8080/api/gourmet/mood-tree')
+      const apiUrl = getApiUrl()
+      const fullUrl = `${apiUrl}/api/gourmet/mood-tree`
+      console.log('🌳 ワードツリー取得開始:', { apiUrl, fullUrl })
+      const response = await apiFetch(fullUrl)
       if (!response.ok) {
         throw new Error('ワードツリーの取得に失敗しました')
       }
@@ -981,7 +1599,7 @@ export default function GourmetSearch() {
   // ツリーを再読み込み（選択状態は維持）
   const refreshMoodTree = async () => {
     try {
-      const response = await fetch('http://localhost:8080/api/gourmet/mood-tree')
+      const response = await apiFetch(`${getApiUrl()}/api/gourmet/mood-tree`)
       if (!response.ok) {
         throw new Error('ワードツリーの取得に失敗しました')
       }
@@ -1007,22 +1625,25 @@ export default function GourmetSearch() {
     setShowMoodSearch(false)
     setRecommendedPlaces([])
     setRecommendationAnalysis('')
+    setAiSearchQuery('')
     setLoadingProgress(0)
-    setLoadingStep('検索を準備中...')
+    setLoadingStep('検索条件を送信')
+    setLoadingStepIndex(1)
 
     // プログレス更新用のインターバル（並列処理対応）
     const progressSteps = [
-      { progress: 10, step: '検索条件を送信中...' },
-      { progress: 25, step: '周辺の店舗を検索中...' },
-      { progress: 45, step: 'AIが店舗を分析中...' },
-      { progress: 65, step: 'おすすめ店舗を選定中...' },
-      { progress: 85, step: '🚀 動画・画像を並列取得中...' },
+      { progress: 10, step: '検索条件を送信' },
+      { progress: 25, step: '周辺の店舗を検索' },
+      { progress: 45, step: 'AIが店舗を分析' },
+      { progress: 65, step: 'おすすめ店舗を選定' },
+      { progress: 85, step: '動画・画像を取得' },
     ]
     let stepIndex = 0
     const progressInterval = setInterval(() => {
       if (stepIndex < progressSteps.length) {
         setLoadingProgress(progressSteps[stepIndex].progress)
         setLoadingStep(progressSteps[stepIndex].step)
+        setLoadingStepIndex(stepIndex + 1)
         stepIndex++
       }
     }, 1200)
@@ -1048,7 +1669,7 @@ export default function GourmetSearch() {
 
       console.log('🔍 ワードパス検索API呼び出し:', requestBody)
 
-      const response = await fetch('http://localhost:8080/api/gourmet/search-by-mood-path', {
+      const response = await apiFetch(`${getApiUrl()}/api/gourmet/search-by-mood-path`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -1076,6 +1697,20 @@ export default function GourmetSearch() {
         if (data.analysis) {
           setRecommendationAnalysis(data.analysis)
         }
+        if (data.searchQuery) {
+          setAiSearchQuery(data.searchQuery)
+        }
+        
+        // 検索履歴を保存
+        saveSearchHistory({
+          moodPath: selectedPath,
+          freewords: addedFreewords,
+          aiSearchQuery: data.searchQuery || '',
+          searchAddress: address || '',
+          searchLat: lat ? parseFloat(lat) : undefined,
+          searchLng: lng ? parseFloat(lng) : undefined,
+          resultCount: data.recommendedPlaces.length
+        })
       } else {
         // AIがおすすめを選定できなかった場合
         setError(data.analysis || '条件に合うおすすめ店舗が見つかりませんでした')
@@ -1110,7 +1745,7 @@ export default function GourmetSearch() {
 
     try {
       // フリーワードをワードツリーに追加
-      const addFreewordResponse = await fetch('http://localhost:8080/api/tree/add-freeword', {
+      const addFreewordResponse = await apiFetch(`${getApiUrl()}/api/tree/add-freeword`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -1169,9 +1804,27 @@ export default function GourmetSearch() {
     return colors[colorIndex]
   }
 
+  // 認証チェック中はローディング表示
+  if (isAuthChecking) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)'
+      }}>
+        <div style={{ textAlign: 'center', color: 'white' }}>
+          <div style={{ fontSize: '48px', marginBottom: '16px' }}>🍽️</div>
+          <div>読み込み中...</div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <>
-      <style>{spinnerStyle}</style>
+      <style dangerouslySetInnerHTML={{ __html: spinnerStyle }} />
       <div className="container">
         <header className="header">
           <h1>🍽️ うまいもんサーチ</h1>
@@ -1263,14 +1916,43 @@ export default function GourmetSearch() {
             <div style={{ marginBottom: '24px' }}>
               <div className="form-group">
                 <label htmlFor="address">📍 住所</label>
-                <input
-                  type="text"
-                  id="address"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="例: さいたま市中央区本町西"
-                  style={{ width: '100%', padding: '8px', borderRadius: '4px', border: '1px solid #d1d5db' }}
-                />
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    id="address"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="例: さいたま市中央区本町西"
+                    style={{ width: '100%', padding: '8px', paddingRight: '36px', borderRadius: '4px', border: '1px solid #d1d5db' }}
+                  />
+                  {address && (
+                    <button
+                      type="button"
+                      onClick={() => setAddress('')}
+                      style={{
+                        position: 'absolute',
+                        right: '8px',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: '#9ca3af',
+                        color: 'white',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '14px',
+                        fontWeight: 'bold',
+                        lineHeight: 1,
+                        padding: 0
+                      }}
+                      title="クリア"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1324,39 +2006,121 @@ export default function GourmetSearch() {
                 🔄 前回の気分で探す
               </button>
             )}
+            {/* 自分の好みから探すボタン */}
+            {userPreference && userPreference.analysisCount >= 3 && (
+              <button
+                type="button"
+                onClick={handlePreferenceSearch}
+                disabled={(searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address)}
+                style={{
+                  padding: '16px 32px',
+                  borderRadius: '12px',
+                  border: '2px solid #8b5cf6',
+                  background: 'linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%)',
+                  color: '#5b21b6',
+                  fontWeight: 'bold',
+                  fontSize: '1.1rem',
+                  cursor: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 'not-allowed' : 'pointer',
+                  transition: 'all 0.3s',
+                  boxShadow: '0 4px 6px rgba(139, 92, 246, 0.2)',
+                  opacity: (searchMode === 'current' && (!lat || !lng)) || (searchMode === 'address' && !address) ? 0.6 : 1
+                }}
+              >
+                😋 自分の好みから探す
+              </button>
+            )}
+          </div>
+          {/* 嗜好データがある場合の説明 */}
+          {userPreference && userPreference.analysisCount >= 3 && (
+            <p style={{
+              textAlign: 'center',
+              color: '#6b7280',
+              fontSize: '0.85rem',
+              marginTop: '8px'
+            }}>
+              💡 {userPreference.analysisCount}件の履歴を元に分析された、あなたの好みで検索できます
+            </p>
+          )}
+          
+          {/* 詳細設定表示エリア */}
+          <div style={{ 
+            marginTop: '16px', 
+            display: 'flex', 
+            justifyContent: 'center', 
+            alignItems: 'center',
+            gap: '16px',
+            flexWrap: 'wrap'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                🎯 {searchSettings.searchCount}件
+              </span>
+              <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                📊 自信度{searchSettings.confidenceThreshold}%以上
+              </span>
+              <span style={{ color: '#6b7280', fontSize: '0.85rem' }}>
+                🎬 {searchSettings.enableVideoSearch ? 'ON' : 'OFF'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid #d1d5db',
+                background: 'white',
+                color: '#6b7280',
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+            >
+              ⚙️ 詳細設定
+            </button>
           </div>
         </div>
         )}
 
         {/* ワードツリーパネルモーダル */}
         {showMoodSearch && (
-          <div style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(0, 0, 0, 0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '12px'
-          }}>
-            <div style={{
-              background: 'white',
-              borderRadius: '16px',
-              padding: '20px',
-              maxWidth: '900px',
-              width: '100%',
-              maxHeight: '95vh',
-              overflowY: 'auto',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
-            }}>
+          <div 
+            className="mood-modal"
+            style={{
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(0, 0, 0, 0.6)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 1000,
+              padding: '12px'
+            }}
+          >
+            <div 
+              className="mood-modal-content"
+              style={{
+                background: 'white',
+                borderRadius: '16px',
+                padding: '20px',
+                maxWidth: '900px',
+                width: '100%',
+                maxHeight: '95vh',
+                overflowY: 'auto',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+                WebkitOverflowScrolling: 'touch'
+              }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h2 style={{ margin: 0, color: '#8b5cf6', fontSize: '1.3rem' }}>✨ 今の気分は？</h2>
+                <h2 className="mood-modal-title" style={{ margin: 0, color: '#8b5cf6', fontSize: '1.3rem' }}>✨ 今の気分は？</h2>
                 <button
                   type="button"
+                  className="mood-modal-close"
                   onClick={() => {
                     setShowMoodSearch(false)
                   }}
@@ -1366,7 +2130,9 @@ export default function GourmetSearch() {
                     fontSize: '28px',
                     cursor: 'pointer',
                     color: '#6b7280',
-                    lineHeight: 1
+                    lineHeight: 1,
+                    padding: '4px',
+                    WebkitTapHighlightColor: 'transparent'
                   }}
                 >
                   ×
@@ -1375,12 +2141,15 @@ export default function GourmetSearch() {
 
               {/* 選択状態エリア（選択パス + フリーワード） */}
               {(selectedPath.length > 0 || addedFreewords.length > 0) && (
-                <div style={{
-                  display: 'flex',
-                  gap: '12px',
-                  marginBottom: '12px',
-                  flexWrap: 'wrap'
-                }}>
+                <div 
+                  className="mood-selected-area"
+                  style={{
+                    display: 'flex',
+                    gap: '12px',
+                    marginBottom: '12px',
+                    flexWrap: 'wrap'
+                  }}
+                >
                   {/* 選択パスの表示 */}
                   {selectedPath.length > 0 && (
                     <div style={{
@@ -1640,14 +2409,15 @@ export default function GourmetSearch() {
               )}
 
               {/* ナビゲーションボタン */}
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', gap: '12px' }}>
+              <div className="mood-footer-btns" style={{ display: 'flex', gap: '12px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {nodeHistory.length > 0 && (
                     <button
                       type="button"
+                      className="mood-btn"
                       onClick={handleGoBack}
                       style={{
-                        padding: '10px 20px',
+                        padding: '10px 16px',
                         borderRadius: '8px',
                         border: '1px solid #d1d5db',
                         background: 'white',
@@ -1656,7 +2426,8 @@ export default function GourmetSearch() {
                         fontSize: '0.9rem',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px'
+                        gap: '4px',
+                        WebkitTapHighlightColor: 'transparent'
                       }}
                     >
                       ← 戻る
@@ -1665,86 +2436,60 @@ export default function GourmetSearch() {
                   {selectedPath.length > 0 && (
                     <button
                       type="button"
+                      className="mood-btn"
                       onClick={handleReset}
                       style={{
-                        padding: '10px 20px',
+                        padding: '10px 16px',
                         borderRadius: '8px',
                         border: '1px solid #fca5a5',
                         background: '#fef2f2',
                         color: '#dc2626',
                         cursor: 'pointer',
-                        fontSize: '0.9rem'
+                        fontSize: '0.9rem',
+                        WebkitTapHighlightColor: 'transparent'
                       }}
                     >
-                      最初から
+                      リセット
                     </button>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: '12px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowMoodSearch(false)
-                    }}
-                    style={{
-                      padding: '10px 20px',
-                      borderRadius: '8px',
-                      border: '1px solid #d1d5db',
-                      background: 'white',
-                      color: '#374151',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem'
-                    }}
-                  >
-                    閉じる
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    style={{
-                      padding: '10px 20px',
-                      borderRadius: '8px',
-                      border: '1px solid #ef4444',
-                      background: 'white',
-                      color: '#ef4444',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem'
-                    }}
-                  >
-                    リセット
-                  </button>
-                  <button
-                    type="button"
+                    className="mood-btn"
                     onClick={() => setShowFreewordInput(true)}
                     style={{
-                      padding: '10px 24px',
+                      padding: '10px 16px',
                       borderRadius: '8px',
                       border: '2px solid #f59e0b',
                       background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
                       color: '#92400e',
                       fontWeight: 'bold',
                       cursor: 'pointer',
-                      fontSize: '0.95rem',
-                      boxShadow: '0 4px 6px rgba(245, 158, 11, 0.2)'
+                      fontSize: '0.9rem',
+                      boxShadow: '0 4px 6px rgba(245, 158, 11, 0.2)',
+                      WebkitTapHighlightColor: 'transparent'
                     }}
                   >
-                    ✏️ フリーワード追加
+                    ✏️ フリーワード
                   </button>
                   <button
                     type="button"
+                    className="mood-btn mood-search-btn"
                     onClick={handleSearch}
                     disabled={selectedPath.length === 0 && addedFreewords.length === 0}
                     style={{
-                      padding: '10px 24px',
+                      padding: '12px 20px',
                       borderRadius: '8px',
                       border: 'none',
                       background: (selectedPath.length === 0 && addedFreewords.length === 0) ? '#d1d5db' : 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
                       color: 'white',
                       fontWeight: 'bold',
                       cursor: (selectedPath.length === 0 && addedFreewords.length === 0) ? 'not-allowed' : 'pointer',
-                      fontSize: '0.95rem',
+                      fontSize: '1rem',
                       opacity: (selectedPath.length === 0 && addedFreewords.length === 0) ? 0.6 : 1,
-                      boxShadow: (selectedPath.length > 0 || addedFreewords.length > 0) ? '0 4px 6px rgba(139, 92, 246, 0.3)' : 'none'
+                      boxShadow: (selectedPath.length > 0 || addedFreewords.length > 0) ? '0 4px 6px rgba(139, 92, 246, 0.3)' : 'none',
+                      WebkitTapHighlightColor: 'transparent'
                     }}
                   >
                     🔍 検索する
@@ -2189,112 +2934,152 @@ export default function GourmetSearch() {
           </div>
         )}
 
-        {/* ローディング表示（プログレスバー付き） */}
+        {/* ローディング表示（サークルプログレス） */}
         {loading && (
           <div style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '60px 20px',
+            padding: '40px 20px',
             marginBottom: '24px',
             background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
             borderRadius: '16px',
             boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)'
           }}>
-            {/* アイコンとタイトル */}
+            <style>{`
+              @keyframes float {
+                0%, 100% { transform: translateY(0px); }
+                50% { transform: translateY(-10px); }
+              }
+              @keyframes glow {
+                0%, 100% { filter: drop-shadow(0 0 10px rgba(139, 92, 246, 0.5)); }
+                50% { filter: drop-shadow(0 0 20px rgba(139, 92, 246, 0.8)); }
+              }
+            `}</style>
+            
+            {/* サークルプログレス + うさぎキャラクター */}
             <div style={{
-              fontSize: '3rem',
-              marginBottom: '16px',
-              animation: 'pulse 2s ease-in-out infinite'
+              position: 'relative',
+              width: '280px',
+              height: '280px',
+              marginBottom: '24px',
+              animation: 'float 3s ease-in-out infinite',
             }}>
-              🍽️
+              {/* サークルプログレスSVG */}
+              <svg
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  transform: 'rotate(-90deg)',
+                  animation: 'glow 2s ease-in-out infinite',
+                }}
+                width="280"
+                height="280"
+              >
+                {/* 背景円 */}
+                <circle
+                  cx="140"
+                  cy="140"
+                  r="130"
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.1)"
+                  strokeWidth="10"
+                />
+                {/* プログレス円 */}
+                <circle
+                  cx="140"
+                  cy="140"
+                  r="130"
+                  fill="none"
+                  stroke="url(#progressGradient)"
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  strokeDasharray={`${2 * Math.PI * 130}`}
+                  strokeDashoffset={`${2 * Math.PI * 130 * (1 - loadingProgress / 100)}`}
+                  style={{ transition: 'stroke-dashoffset 0.5s ease-out' }}
+                />
+                <defs>
+                  <linearGradient id="progressGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#8b5cf6" />
+                    <stop offset="50%" stopColor="#a78bfa" />
+                    <stop offset="100%" stopColor="#c4b5fd" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              
+              {/* うさぎキャラクター（中央） */}
+              <div style={{
+                position: 'absolute',
+                top: '50%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+              }}>
+                <Live2DCharacter
+                  modelPath="/model/食べ物アプリ.model3.json"
+                  width={200}
+                  height={200}
+                />
+              </div>
             </div>
-            <h3 style={{ color: '#e0e7ff', fontSize: '1.25rem', margin: '0 0 8px 0' }}>
+
+            {/* タイトル */}
+            <h3 style={{ 
+              color: '#e0e7ff', 
+              fontSize: '1.4rem', 
+              margin: '0 0 16px 0',
+              fontWeight: '700',
+              textAlign: 'center',
+              textShadow: '0 2px 10px rgba(139, 92, 246, 0.3)',
+            }}>
               AIがおすすめ店舗を選定中...
             </h3>
+            
+            {/* 検索条件 */}
             {selectedPath.length > 0 && (
-              <p style={{ color: '#a5b4fc', fontSize: '0.9rem', margin: '0 0 8px 0' }}>
-                🎯 「{getPathDisplayText()}」
+              <p style={{ 
+                color: '#a5b4fc', 
+                fontSize: '0.9rem', 
+                margin: '0 0 8px 0',
+                background: 'rgba(139, 92, 246, 0.2)',
+                padding: '6px 16px',
+                borderRadius: '8px',
+              }}>
+                🎯 {getPathDisplayText()}
               </p>
             )}
             {addedFreewords.length > 0 && (
-              <p style={{ color: '#c4b5fd', fontSize: '0.85rem', margin: '0 0 24px 0' }}>
-                ✏️ 追加フリーワード: {addedFreewords.join('、')}
+              <p style={{ color: '#c4b5fd', fontSize: '0.8rem', margin: '0 0 16px 0' }}>
+                ✏️ {addedFreewords.join('、')}
               </p>
             )}
 
-            {/* プログレスバー */}
-            <div style={{
-              width: '100%',
-              maxWidth: '400px',
-              height: '12px',
-              background: 'rgba(255, 255, 255, 0.1)',
-              borderRadius: '6px',
-              overflow: 'hidden',
-              marginBottom: '16px'
-            }}>
-              <div style={{
-                width: `${loadingProgress}%`,
-                height: '100%',
-                background: 'linear-gradient(90deg, #8b5cf6 0%, #a78bfa 50%, #c4b5fd 100%)',
-                borderRadius: '6px',
-                transition: 'width 0.5s ease-out',
-                boxShadow: '0 0 10px rgba(139, 92, 246, 0.5)'
-              }}></div>
-            </div>
-
-            {/* プログレス数値 */}
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-              maxWidth: '400px',
-              marginBottom: '20px'
-            }}>
-              <span style={{ color: '#a5b4fc', fontSize: '0.85rem' }}>
-                {loadingProgress}%
-              </span>
-            </div>
-
-            {/* 現在の処理ステップ */}
+            {/* 現在の処理ステップ [n/5] 形式 */}
             <div style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
-              padding: '12px 20px',
-              background: 'rgba(255, 255, 255, 0.1)',
-              borderRadius: '8px',
-              backdropFilter: 'blur(4px)'
+              gap: '10px',
+              padding: '10px 20px',
+              background: 'rgba(139, 92, 246, 0.15)',
+              borderRadius: '12px',
+              border: '1px solid rgba(139, 92, 246, 0.3)',
             }}>
               <div style={{
-                width: '20px',
-                height: '20px',
-                border: '3px solid transparent',
-                borderTop: '3px solid #a78bfa',
+                width: '18px',
+                height: '18px',
+                border: '2px solid transparent',
+                borderTop: '2px solid #a78bfa',
                 borderRadius: '50%',
                 animation: 'spin 1s linear infinite'
               }}></div>
-              <span style={{ color: '#e0e7ff', fontSize: '0.95rem', fontWeight: '500' }}>
-                {loadingStep}
+              <span style={{ 
+                color: '#e0e7ff', 
+                fontSize: '0.95rem',
+                fontWeight: '500',
+              }}>
+                [{loadingStepIndex}/5] {loadingStep}
               </span>
-            </div>
-
-            {/* 処理ステップの履歴（小さく表示） */}
-            <div style={{
-              marginTop: '24px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              fontSize: '0.75rem',
-              color: '#6366f1'
-            }}>
-              {loadingProgress >= 10 && <span>✓ 検索条件を送信</span>}
-              {loadingProgress >= 25 && <span>✓ 周辺の店舗を検索</span>}
-              {loadingProgress >= 45 && <span>✓ AIが店舗を分析</span>}
-              {loadingProgress >= 65 && <span>✓ おすすめ店舗を選定</span>}
-              {loadingProgress >= 85 && <span>✓ 動画・画像を並列取得</span>}
-              {loadingProgress >= 95 && <span>✓ 結果を整理</span>}
             </div>
           </div>
         )}
@@ -2389,45 +3174,128 @@ export default function GourmetSearch() {
                 <h3 style={{ margin: 0, color: '#374151', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   🗺️ 地図で見る
                 </h3>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   {showMap && (
                     <>
                       <button
                         type="button"
                         onClick={focusCurrentLocation}
+                        className="map-ctrl-btn"
                         style={{
-                          padding: '6px 12px',
+                          padding: '6px 10px',
                           borderRadius: '6px',
                           border: '1px solid #10b981',
                           background: '#ecfdf5',
                           color: '#059669',
                           cursor: 'pointer',
-                          fontSize: '0.8rem',
+                          fontSize: '0.75rem',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '4px'
+                          gap: '4px',
+                          whiteSpace: 'nowrap'
                         }}
                       >
-                        📍 現在地
+                        📍 <span className="btn-text">現在地</span>
                       </button>
                       <button
                         type="button"
                         onClick={resetMapView}
+                        className="map-ctrl-btn"
                         style={{
-                          padding: '6px 12px',
+                          padding: '6px 10px',
                           borderRadius: '6px',
                           border: '1px solid #3b82f6',
                           background: '#eff6ff',
                           color: '#1d4ed8',
                           cursor: 'pointer',
-                          fontSize: '0.8rem',
+                          fontSize: '0.75rem',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '4px'
+                          gap: '4px',
+                          whiteSpace: 'nowrap'
                         }}
                       >
-                        🔄 リセット
+                        🔄 <span className="btn-text">リセット</span>
                       </button>
+                      {/* PC版のみエクスパンドボタン表示 */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMapExpanded(!isMapExpanded)
+                          // 地図サイズ変更後にLeafletに再描画を通知
+                          setTimeout(() => {
+                            if (mapInstanceRef.current) {
+                              mapInstanceRef.current.invalidateSize()
+                            }
+                          }, 100)
+                        }}
+                        className="map-expand-btn map-ctrl-btn"
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #8b5cf6',
+                          background: isMapExpanded ? '#8b5cf6' : '#f5f3ff',
+                          color: isMapExpanded ? 'white' : '#7c3aed',
+                          cursor: 'pointer',
+                          fontSize: '0.75rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {isMapExpanded ? '🔽' : '🔼'} <span className="btn-text">{isMapExpanded ? '縮小' : '拡大'}</span>
+                      </button>
+                      {/* サムネイル表示切替ボタン */}
+                      <button
+                        type="button"
+                        onClick={() => setShowThumbnailMarkers(!showThumbnailMarkers)}
+                        className="map-ctrl-btn"
+                        style={{
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #ec4899',
+                          background: showThumbnailMarkers ? '#ec4899' : '#fdf2f8',
+                          color: showThumbnailMarkers ? 'white' : '#db2777',
+                          cursor: 'pointer',
+                          fontSize: '0.75rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        🖼️ <span className="btn-text">{showThumbnailMarkers ? '番号' : '写真'}</span>
+                      </button>
+                      {/* サムネイルサイズ切替ボタン（写真表示中のみ） */}
+                      {showThumbnailMarkers && (
+                        <div style={{
+                          display: 'flex',
+                          border: '1px solid #d1d5db',
+                          borderRadius: '6px',
+                          overflow: 'hidden',
+                          flexShrink: 0
+                        }}>
+                          {(['small', 'medium', 'large'] as const).map((size) => (
+                            <button
+                              key={size}
+                              type="button"
+                              onClick={() => setThumbnailSize(size)}
+                              style={{
+                                padding: '6px 8px',
+                                border: 'none',
+                                background: thumbnailSize === size ? '#6b7280' : 'white',
+                                color: thumbnailSize === size ? 'white' : '#374151',
+                                cursor: 'pointer',
+                                fontSize: '0.7rem',
+                                borderRight: size !== 'large' ? '1px solid #d1d5db' : 'none'
+                              }}
+                            >
+                              {size === 'small' ? '小' : size === 'medium' ? '中' : '大'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </>
                   )}
                   <button
@@ -2450,15 +3318,16 @@ export default function GourmetSearch() {
               
               {showMap && (
                 <>
-                  <style>{leafletStyles}</style>
+                  <style dangerouslySetInnerHTML={{ __html: leafletStyles }} />
                   <div 
                     ref={mapContainerRef}
                     style={{
                       width: '100%',
-                      height: '350px',
+                      height: isMapExpanded ? '600px' : '350px',
                       borderRadius: '12px',
                       overflow: 'hidden',
-                      border: '1px solid #e5e7eb'
+                      border: '1px solid #e5e7eb',
+                      transition: 'height 0.3s ease'
                     }}
                   />
                   <div style={{
@@ -2600,6 +3469,9 @@ export default function GourmetSearch() {
                     onVideoClick={openVideoModal}
                     onPhotoClick={openPhotoModal}
                     onFocusMap={focusMapOnPlace}
+                    isSaved={savedPlaceIds.has(item.place.id)}
+                    onSave={handleSavePlace}
+                    selectedPhotoIndex={selectedPhotoIndices.get(item.place.id)}
                   />
                 </div>
               )})}
@@ -2904,15 +3776,21 @@ export default function GourmetSearch() {
             📷 {photoModal.placeName}
           </div>
 
-          {/* 写真表示エリア */}
-          <div style={{
-            width: '100%',
-            maxWidth: '1000px',
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
+          {/* 写真表示エリア（スワイプ対応） */}
+          <div 
+            style={{
+              width: '100%',
+              maxWidth: '1000px',
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              touchAction: 'pan-y pinch-zoom'
+            }}
+            onTouchStart={handlePhotoModalTouchStart}
+            onTouchMove={handlePhotoModalTouchMove}
+            onTouchEnd={handlePhotoModalTouchEnd}
+          >
             <img
               src={photoModal.photos[photoModal.currentIndex]}
               alt={`${photoModal.placeName} - 写真 ${photoModal.currentIndex + 1}`}
@@ -2920,17 +3798,21 @@ export default function GourmetSearch() {
                 maxWidth: '100%',
                 maxHeight: '70vh',
                 objectFit: 'contain',
-                borderRadius: '12px'
-              }}
+                borderRadius: '12px',
+                userSelect: 'none',
+                WebkitUserDrag: 'none'
+              } as React.CSSProperties}
+              draggable={false}
             />
 
-            {/* ナビゲーションボタン（複数写真の場合） */}
+            {/* ナビゲーションボタン（複数写真の場合、PC用） */}
             {photoModal.photos.length > 1 && (
               <>
                 {/* 前へボタン */}
                 <button
                   type="button"
                   onClick={prevPhoto}
+                  className="photo-modal-nav-btn photo-modal-nav-prev"
                   style={{
                     position: 'absolute',
                     left: '-60px',
@@ -2957,6 +3839,7 @@ export default function GourmetSearch() {
                 <button
                   type="button"
                   onClick={nextPhoto}
+                  className="photo-modal-nav-btn photo-modal-nav-next"
                   style={{
                     position: 'absolute',
                     right: '-60px',
@@ -2979,6 +3862,21 @@ export default function GourmetSearch() {
                   ▶
                 </button>
               </>
+            )}
+            
+            {/* スワイプヒント（スマホ用） */}
+            {photoModal.photos.length > 1 && (
+              <div className="photo-modal-swipe-hint" style={{
+                position: 'absolute',
+                bottom: '-30px',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                color: 'rgba(255,255,255,0.6)',
+                fontSize: '0.75rem',
+                display: 'none'
+              }}>
+                ← スワイプで切替 →
+              </div>
             )}
           </div>
 
@@ -3041,6 +3939,142 @@ export default function GourmetSearch() {
           )}
         </div>
       )}
+
+      {/* モバイル対応スタイル */}
+      <style jsx global>{`
+        /* gourmet ページ用のモバイル対応 */
+        
+        /* 写真モーダルのスマホ対応 */
+        @media (max-width: 768px) {
+          .photo-modal-nav-btn {
+            display: none !important;
+          }
+          
+          .photo-modal-swipe-hint {
+            display: block !important;
+          }
+        }
+        
+        /* タブレット用 */
+        @media (max-width: 1024px) {
+          .gourmet-container {
+            padding: 16px !important;
+          }
+          
+          .gourmet-search-section {
+            padding: 20px !important;
+          }
+          
+          .gourmet-map-container {
+            height: 300px !important;
+          }
+          
+          .photo-modal-nav-btn {
+            left: 10px !important;
+            right: auto !important;
+          }
+          
+          .photo-modal-nav-next {
+            left: auto !important;
+            right: 10px !important;
+          }
+        }
+        
+        /* スマホ用 */
+        @media (max-width: 768px) {
+          /* 検索セクション */
+          .gourmet-search-section {
+            padding: 14px !important;
+            border-radius: 12px !important;
+          }
+          
+          /* ムードパネル */
+          .mood-panel-container {
+            margin: 0 -8px !important;
+          }
+          
+          /* 結果セクション */
+          .gourmet-results {
+            padding: 0 8px !important;
+          }
+          
+          /* 地図コントロールボタン - スマホ版ではテキスト非表示 */
+          .map-ctrl-btn .btn-text {
+            display: none !important;
+          }
+          
+          /* 地図 */
+          .gourmet-map-container {
+            height: 250px !important;
+            border-radius: 10px !important;
+          }
+          
+          /* モーダル */
+          .gourmet-modal {
+            padding: 12px !important;
+          }
+          
+          .gourmet-modal-content {
+            border-radius: 12px !important;
+          }
+          
+          /* ナビボタン */
+          .gourmet-nav-btn {
+            width: 36px !important;
+            height: 36px !important;
+            font-size: 16px !important;
+          }
+          
+          /* 閉じるボタン */
+          .gourmet-close-btn {
+            width: 40px !important;
+            height: 40px !important;
+            font-size: 24px !important;
+          }
+          
+          /* フリーワード入力 */
+          .gourmet-freeword-input {
+            font-size: 16px !important;
+          }
+          
+          /* フッター */
+          .gourmet-footer {
+            padding: 12px !important;
+          }
+          
+          .gourmet-footer-btn {
+            padding: 10px 14px !important;
+            font-size: 0.8rem !important;
+          }
+        }
+        
+        /* 小さいスマホ用 */
+        @media (max-width: 480px) {
+          .gourmet-search-section {
+            padding: 10px !important;
+          }
+          
+          .gourmet-map-container {
+            height: 200px !important;
+          }
+          
+          .gourmet-footer-btn {
+            padding: 8px 10px !important;
+            font-size: 0.75rem !important;
+          }
+        }
+        
+        /* タッチデバイス用 */
+        @media (hover: none) {
+          .gourmet-card:hover {
+            transform: none !important;
+          }
+          
+          .gourmet-btn:hover {
+            transform: none !important;
+          }
+        }
+      `}</style>
     </>
   )
 }

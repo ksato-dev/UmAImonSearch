@@ -4,11 +4,17 @@
   box-sizing: border-box;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  -ms-text-size-adjust: 100%;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   min-height: 100vh;
   color: #333;
+  overflow-x: hidden;
 }
 
 .container {
@@ -70,7 +76,7 @@ body {
   padding: 12px 16px;
   border: 2px solid #e0e0e0;
   border-radius: 8px;
-  font-size: 1rem;
+  font-size: 16px; /* iOS zoom prevention */
   transition: all 0.3s;
 }
 
@@ -101,6 +107,7 @@ body {
   cursor: pointer;
   transition: all 0.3s;
   flex: 1;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .btn-primary {
@@ -111,6 +118,10 @@ body {
 .btn-primary:hover {
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
 }
 
 .btn-secondary {
@@ -207,6 +218,7 @@ body {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .shop-detail-label {
@@ -240,6 +252,7 @@ body {
   border-radius: 6px;
   font-weight: 600;
   transition: all 0.3s;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .shop-link:hover {
@@ -247,22 +260,270 @@ body {
   box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
 }
 
-@media (max-width: 768px) {
-  .shop-card {
-    grid-template-columns: 1fr;
+/* タブレット用スタイル */
+@media (max-width: 1024px) {
+  .container {
+    padding: 16px;
   }
   
-  .shop-image {
-    width: 100%;
-    height: 200px;
+  .search-section {
+    padding: 24px;
+  }
+  
+  .form-row {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+}
+
+/* スマホ用スタイル */
+@media (max-width: 768px) {
+  .container {
+    padding: 12px;
+  }
+  
+  .header {
+    padding: 24px 16px;
   }
   
   .header h1 {
-    font-size: 1.8rem;
+    font-size: 1.6rem;
+  }
+  
+  .header p {
+    font-size: 0.95rem;
+  }
+  
+  .search-section {
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  
+  .form-row {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  
+  .form-group input,
+  .form-group select {
+    padding: 14px 12px;
   }
   
   .search-buttons {
     flex-direction: column;
+    gap: 8px;
+  }
+  
+  .btn {
+    padding: 14px 20px;
+    width: 100%;
+  }
+  
+  .shop-card {
+    grid-template-columns: 1fr;
+    padding: 16px;
+    gap: 12px;
+  }
+  
+  .shop-image {
+    width: 100%;
+    height: 180px;
+  }
+  
+  .shop-info h3 {
+    font-size: 1.1rem;
+  }
+  
+  .shop-detail {
+    font-size: 0.85rem;
+  }
+  
+  .shop-detail-item {
+    flex-direction: column;
+    gap: 2px;
+  }
+  
+  .shop-detail-label {
+    min-width: auto;
+  }
+  
+  .shop-link {
+    padding: 12px 16px;
+    font-size: 0.9rem;
+    text-align: center;
+    display: block;
+    width: 100%;
+  }
+  
+  .results-header {
+    padding: 16px;
+    border-radius: 10px;
+    margin-bottom: 12px;
+  }
+  
+  .results-header h2 {
+    font-size: 1.2rem;
+  }
+  
+  .error {
+    padding: 14px;
+    font-size: 0.9rem;
+  }
+}
+
+/* 小さいスマホ用 */
+@media (max-width: 480px) {
+  .container {
+    padding: 8px;
+  }
+  
+  .header {
+    padding: 20px 12px;
+  }
+  
+  .header h1 {
+    font-size: 1.4rem;
+  }
+  
+  .search-section {
+    padding: 14px;
+    border-radius: 10px;
+  }
+  
+  .shop-card {
+    padding: 12px;
+    border-radius: 10px;
+  }
+  
+  .shop-image {
+    height: 160px;
+  }
+  
+  .shop-features {
+    gap: 6px;
+  }
+  
+  .feature-tag {
+    padding: 3px 8px;
+    font-size: 0.75rem;
+  }
+}
+
+/* タッチデバイス用 */
+@media (hover: none) {
+  .btn-primary:hover,
+  .btn-secondary:hover,
+  .shop-card:hover,
+  .shop-link:hover {
+    transform: none;
+  }
+}
+
+/* ナビゲーションバー */
+.main-nav {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 12px 0;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.nav-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.nav-logo {
+  color: white;
+  text-decoration: none;
+  font-weight: bold;
+  font-size: 1.1rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-link {
+  color: white;
+  text-decoration: none;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.15);
+  transition: all 0.3s;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nav-link:hover {
+  background: rgba(255,255,255,0.25);
+}
+
+.nav-icon {
+  font-size: 1rem;
+}
+
+/* ナビ: タブレット以下 */
+@media (max-width: 768px) {
+  .main-nav {
+    padding: 10px 0;
+  }
+  
+  .nav-container {
+    padding: 0 12px;
+  }
+  
+  .nav-logo {
+    font-size: 1rem;
+  }
+  
+  .logo-text {
+    display: none;
+  }
+  
+  .nav-links {
+    gap: 6px;
+  }
+  
+  .nav-link {
+    padding: 8px 10px;
+    font-size: 0.8rem;
+  }
+  
+  .nav-text {
+    display: none;
+  }
+  
+  .nav-icon {
+    font-size: 1.2rem;
+  }
+}
+
+/* ナビ: スマホ（小さい画面） */
+@media (max-width: 480px) {
+  .nav-link {
+    padding: 8px;
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    justify-content: center;
+  }
+  
+  .nav-icon {
+    font-size: 1.3rem;
   }
 }
 

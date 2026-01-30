@@ -7,9 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -36,6 +34,7 @@ type RecommendedPlace struct {
 type RecommendPlacesResponse struct {
 	RecommendedPlaces []RecommendedPlace `json:"recommendedPlaces"`
 	Analysis          string             `json:"analysis,omitempty"`
+	SearchQuery       string             `json:"searchQuery,omitempty"` // AIが生成した検索クエリ
 }
 
 // formatAddressForAnalysis は分析用に住所を整形（国名、郵便番号、番地を削除）
@@ -97,16 +96,8 @@ func handleGetMoodTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(ErrorResponse{Error: "ファイルパスの取得に失敗しました"})
-		return
-	}
-
-	baseDir := filepath.Dir(filepath.Dir(filepath.Dir(currentFile)))
-	treePath := filepath.Join(baseDir, "resources", "tree.json")
-
+	// tree_handlers.go の getTreeFilePath() を使用
+	treePath := getTreeFilePath()
 	log.Printf("[ワードツリー] ファイルパス: %s", treePath)
 
 	data, err := os.ReadFile(treePath)
@@ -129,6 +120,8 @@ type MoodPathSearchRequest struct {
 	Count               int      `json:"count"`
 	ConfidenceThreshold int      `json:"confidenceThreshold"` // AI自信度の閾値（0-100）、0の場合はデフォルト70
 	EnableVideoSearch   *bool    `json:"enableVideoSearch"`   // nil=デフォルト(true), true=有効, false=無効
+	Insights            []string `json:"insights"`            // 分析インサイト
+	Recommendations     []string `json:"recommendations"`     // おすすめ情報
 }
 
 // handleSearchByMoodPath はワードパスで店舗を検索する
@@ -193,9 +186,10 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("[ワードパス検索] 位置: lat=%.6f, lng=%.6f, 地域: %s, パス: %v", lat, lng, areaName, req.MoodPath)
+	log.Printf("[ワードパス検索] インサイト: %v, おすすめ: %v", req.Insights, req.Recommendations)
 
-	// ワードパスをLLMで検索用テキストに変換
-	searchQuery := convertMoodPathToSearchQuery(req.MoodPath, areaName)
+	// ワードパスをLLMで検索用テキストに変換（インサイト・おすすめ情報も活用）
+	searchQuery := convertMoodPathToSearchQuery(req.MoodPath, areaName, req.Insights, req.Recommendations)
 	log.Printf("[ワードパス検索] 検索クエリ: %s", searchQuery)
 
 	// Text Searchで店舗を検索
@@ -226,6 +220,7 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(RecommendPlacesResponse{
 			RecommendedPlaces: []RecommendedPlace{},
 			Analysis:          "条件に合う店舗が見つかりませんでした",
+			SearchQuery:       searchQuery,
 		})
 		return
 	}
@@ -243,6 +238,7 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(RecommendPlacesResponse{
 			RecommendedPlaces: []RecommendedPlace{},
 			Analysis:          "指定の範囲内に条件に合う店舗が見つかりませんでした",
+			SearchQuery:       searchQuery,
 		})
 		return
 	}
@@ -407,6 +403,7 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(RecommendPlacesResponse{
 			RecommendedPlaces: []RecommendedPlace{},
 			Analysis:          "条件に合うおすすめ店舗を選定できませんでした。検索条件を変更して再度お試しください",
+			SearchQuery:       searchQuery,
 		})
 		return
 	}
@@ -496,12 +493,13 @@ func handleSearchByMoodPath(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(RecommendPlacesResponse{
 		RecommendedPlaces: recommendedPlaces,
 		Analysis:          geminiResp.Analysis,
+		SearchQuery:       searchQuery,
 	})
 }
 
 // convertMoodPathToSearchQuery はワードパスをLLMで検索用テキストに変換する
-func convertMoodPathToSearchQuery(moodPath []string, areaName string) string {
-	if len(moodPath) == 0 {
+func convertMoodPathToSearchQuery(moodPath []string, areaName string, insights []string, recommendations []string) string {
+	if len(moodPath) == 0 && len(insights) == 0 && len(recommendations) == 0 {
 		if areaName != "" {
 			return areaName + " レストラン"
 		}
@@ -525,10 +523,24 @@ func convertMoodPathToSearchQuery(moodPath []string, areaName string) string {
 	geminiClient := vertexai.NewGeminiClient(geminiAPIKey)
 
 	moodPathStr := strings.Join(moodPath, " → ")
+	insightsStr := ""
+	if len(insights) > 0 {
+		insightsStr = strings.Join(insights, "\n- ")
+	}
+	recommendationsStr := ""
+	if len(recommendations) > 0 {
+		recommendationsStr = strings.Join(recommendations, "\n- ")
+	}
 
-	prompt := fmt.Sprintf(`あなたは飲食店検索の専門家です。以下のユーザーの気分（選択パス）を、Google Places APIで飲食店を検索するための最適な検索クエリに変換してください。
+	prompt := fmt.Sprintf(`あなたは飲食店検索の専門家です。ユーザーの好みと分析結果を踏まえて、Google Places APIで飲食店を検索するための最適な検索クエリを生成してください。
 
-ユーザーの気分（選択パス）:
+ユーザーの好み（料理ジャンル）:
+%s
+
+分析インサイト:
+%s
+
+おすすめ情報:
 %s
 
 検索対象地域: %s
@@ -540,11 +552,11 @@ func convertMoodPathToSearchQuery(moodPath []string, areaName string) string {
 }
 
 注意事項：
+- 上記の情報を総合的に考慮して、ユーザーが好みそうな店舗を見つけられるクエリを生成してください
 - 検索クエリは具体的な料理名やジャンルを含めてください
-- 抽象的な表現（「がっつり」「熱々」など）は具体的な料理名に変換してください
 - 最大3-4語程度の簡潔なクエリにしてください
 - 地域名は含めないでください（別途追加します）
-- 必ず有効なJSONを返してください`, moodPathStr, areaName)
+- 必ず有効なJSONを返してください`, moodPathStr, insightsStr, recommendationsStr, areaName)
 
 	ctx := context.Background()
 	responseText, err := geminiClient.GenerateText(ctx, prompt)
