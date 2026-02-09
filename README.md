@@ -4,7 +4,16 @@
 
 ## 🎬 デモ
 
-<video src="docs/assets/demo-video.mp4" controls width="100%"></video>
+<!-- TODO: 下記手順でURLを差し替えてください
+  1. GitHubでこのリポジトリのIssueを新規作成（または既存Issueを開く）
+  2. コメント欄に docs/assets/demo-video.mp4 をドラッグ＆ドロップ
+  3. 生成されたURL（https://github.com/user-attachments/assets/xxxxx）をコピー
+  4. 下の行のURLを差し替え
+-->
+
+https://github.com/user-attachments/assets/c1ebd04f-d070-43f6-a974-1767db6de4fd
+
+> 動画が表示されない場合は [こちらからダウンロード](docs/assets/demo-video.mp4) してご覧ください。
 
 ## 🏗️ アーキテクチャ
 
