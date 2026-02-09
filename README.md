@@ -11,7 +11,7 @@
   4. 下の行のURLを差し替え
 -->
 
-https://github.com/user-attachments/assets/c1ebd04f-d070-43f6-a974-1767db6de4fd
+https://github.com/user-attachments/assets/54f242ef-fdff-4c47-8e99-76b32195fafc
 
 > 動画が表示されない場合は [こちらからダウンロード](docs/assets/demo-video.mp4) してご覧ください。
 
